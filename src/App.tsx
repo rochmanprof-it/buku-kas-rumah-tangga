@@ -53,20 +53,22 @@ import {
   calculateCashMetrics
 } from './types/finance';
 import {
-  loadTransactions,
+  loadAllDataFromStorage,
   saveTransactions,
   deleteTransactionInSupabase,
-  loadAset,
   saveAset,
   deleteAsetInSupabase,
-  loadDebts,
   saveDebts,
   deleteDebtInSupabase,
+  deleteDebtPaymentByTransactionId,
+  replaceAllDataInSupabase,
+  subscribeToSupabaseChanges,
   exportTransactionsCSV,
   exportPettyCashCSV,
   exportAsetCSV,
   exportDebtsCSV
 } from './utils/storage';
+import { isSupabaseConfigured } from './utils/supabase';
 import { getDefaultTransactions, getDefaultAset, getDefaultDebts } from './data/defaultData';
 import { formatRupiah, formatDateIndo, getCurrentMonthKey, getMonthNameIndo } from './utils/formatters';
 import {
@@ -167,6 +169,14 @@ export default function App() {
   const [manualG24Sell, setManualG24Sell] = useState('');
   const [manualPerakSell, setManualPerakSell] = useState('');
   const [goldMetaMap, setGoldMetaMap] = useState<GoldMetaMap>(() => loadGoldMetaMap());
+
+  // Status sinkronisasi Supabase & guard agar initial fetch tidak menimpa database
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
+  const [isSyncingSupabase, setIsSyncingSupabase] = useState(false);
+  const hasHydratedRef = useRef(false);
+  const txDirtyRef = useRef(false);
+  const asetDirtyRef = useRef(false);
+  const debtDirtyRef = useRef(false);
 
   // Close Total Kas dropdown on outside click
   useEffect(() => {
@@ -285,37 +295,104 @@ export default function App() {
     setIsEditingManualGold(false);
   };
 
-  // Sync to localStorage / Supabase
-  useEffect(() => {
-  async function fetchData() {
-    const transactionsData = await loadTransactions();
-    const asetData = await loadAset();
-    const debtsData = await loadDebts();
-    
-    setTransactions(transactionsData);
-    setAsetList(asetData);
-    setDebts(debtsData);
-  }
-  fetchData();
-}, []);
-
-// Sync ke Supabase / Local Storage secara otomatis ketika state berubah
-  useEffect(() => {
-    if (transactions.length > 0) {
-      saveTransactions(transactions);
+  // Sinkronisasi awal & realtime dari Supabase
+  const refreshFromSupabase = async (silent = false) => {
+    if (txDirtyRef.current || asetDirtyRef.current || debtDirtyRef.current) {
+      return;
     }
+    if (!silent) {
+      setIsSyncingSupabase(true);
+    }
+    try {
+      const result = await loadAllDataFromStorage();
+      setTransactions(result.transactions);
+      setAsetList(result.asetList);
+      setDebts(result.debts);
+      hasHydratedRef.current = true;
+
+      if (!result.synced) {
+        setSyncWarning(
+          result.errorMessage ||
+            'Aplikasi belum tersinkron dengan Supabase. Periksa Environment Variables di Vercel.'
+        );
+      } else {
+        setSyncWarning(null);
+      }
+    } finally {
+      if (!silent) {
+        setIsSyncingSupabase(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    let unsubscribeRealtime = () => {};
+
+    async function initSync() {
+      await refreshFromSupabase(false);
+      if (!active) return;
+
+      unsubscribeRealtime = subscribeToSupabaseChanges(() => {
+        if (active) {
+          refreshFromSupabase(true);
+        }
+      });
+    }
+
+    initSync();
+
+    const handleWindowFocus = () => {
+      if (hasHydratedRef.current) {
+        refreshFromSupabase(true);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && hasHydratedRef.current) {
+        refreshFromSupabase(true);
+      }
+    };
+
+    window.addEventListener('focus', handleWindowFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      active = false;
+      unsubscribeRealtime();
+      window.removeEventListener('focus', handleWindowFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+  // Sync ke Supabase / Local Storage hanya ketika ada perubahan oleh pengguna
+  useEffect(() => {
+    if (!hasHydratedRef.current || !txDirtyRef.current) return;
+    txDirtyRef.current = false;
+    saveTransactions(transactions).then((res) => {
+      if (!res.ok && isSupabaseConfigured() && res.error) {
+        setSyncWarning(`Gagal menyinkronkan transaksi ke Supabase: ${res.error}`);
+      }
+    });
   }, [transactions]);
 
   useEffect(() => {
-    if (asetList.length > 0) {
-      saveAset(asetList);
-    }
+    if (!hasHydratedRef.current || !asetDirtyRef.current) return;
+    asetDirtyRef.current = false;
+    saveAset(asetList).then((res) => {
+      if (!res.ok && isSupabaseConfigured() && res.error) {
+        setSyncWarning(`Gagal menyinkronkan aset & tabungan ke Supabase: ${res.error}`);
+      }
+    });
   }, [asetList]);
 
   useEffect(() => {
-    if (debts.length > 0) {
-      saveDebts(debts);
-    }
+    if (!hasHydratedRef.current || !debtDirtyRef.current) return;
+    debtDirtyRef.current = false;
+    saveDebts(debts).then((res) => {
+      if (!res.ok && isSupabaseConfigured() && res.error) {
+        setSyncWarning(`Gagal menyinkronkan utang & piutang ke Supabase: ${res.error}`);
+      }
+    });
   }, [debts]);
 
   // Unique list of months
@@ -555,36 +632,44 @@ export default function App() {
   };
 
   const handleSaveTransaction = (savedTx: KasTransaction) => {
+    const hasAsetChange =
+      Boolean(editingTransaction?.masukKeAsetId) ||
+      (savedTx.jenis === 'pengeluaran' && Boolean(savedTx.masukKeAsetId));
+
     // 1. Sinkronisasi saldo Aset/Tabungan jika ada pengeluaran masuk ke tabungan
-    setAsetList(prevAset => {
-      let copyAset = [...prevAset];
+    if (hasAsetChange) {
+      asetDirtyRef.current = true;
+      setAsetList(prevAset => {
+        let copyAset = [...prevAset];
 
-      if (editingTransaction && editingTransaction.masukKeAsetId) {
-        const oldTargetIndex = copyAset.findIndex(a => a.id === editingTransaction.masukKeAsetId);
-        if (oldTargetIndex >= 0) {
-          copyAset[oldTargetIndex] = {
-            ...copyAset[oldTargetIndex],
-            nominal: Math.max(copyAset[oldTargetIndex].nominal - editingTransaction.nominal, 0),
-            updatedAt: Date.now()
-          };
+        if (editingTransaction && editingTransaction.masukKeAsetId) {
+          const oldTargetIndex = copyAset.findIndex(a => a.id === editingTransaction.masukKeAsetId);
+          if (oldTargetIndex >= 0) {
+            copyAset[oldTargetIndex] = {
+              ...copyAset[oldTargetIndex],
+              nominal: Math.max(copyAset[oldTargetIndex].nominal - editingTransaction.nominal, 0),
+              updatedAt: Date.now()
+            };
+          }
         }
-      }
 
-      if (savedTx.jenis === 'pengeluaran' && savedTx.masukKeAsetId) {
-        const newTargetIndex = copyAset.findIndex(a => a.id === savedTx.masukKeAsetId);
-        if (newTargetIndex >= 0) {
-          copyAset[newTargetIndex] = {
-            ...copyAset[newTargetIndex],
-            nominal: copyAset[newTargetIndex].nominal + savedTx.nominal,
-            updatedAt: Date.now()
-          };
+        if (savedTx.jenis === 'pengeluaran' && savedTx.masukKeAsetId) {
+          const newTargetIndex = copyAset.findIndex(a => a.id === savedTx.masukKeAsetId);
+          if (newTargetIndex >= 0) {
+            copyAset[newTargetIndex] = {
+              ...copyAset[newTargetIndex],
+              nominal: copyAset[newTargetIndex].nominal + savedTx.nominal,
+              updatedAt: Date.now()
+            };
+          }
         }
-      }
 
-      return copyAset;
-    });
+        return copyAset;
+      });
+    }
 
     // 2. Simpan transaksi ke Buku Kas
+    txDirtyRef.current = true;
     setTransactions(prev => {
       const index = prev.findIndex(t => t.id === savedTx.id);
       if (index >= 0) {
@@ -609,6 +694,7 @@ export default function App() {
 
   // 2. Kembalikan saldo tabungan jika transaksi masuk ke tabungan
   if (txToDelete.jenis === 'pengeluaran' && txToDelete.masukKeAsetId) {
+    asetDirtyRef.current = true;
     setAsetList(prevAset => {
       return prevAset.map(aset => {
         if (aset.id === txToDelete.masukKeAsetId) {
@@ -625,6 +711,8 @@ export default function App() {
 
   // 3. Kembalikan sisa utang/piutang jika transaksi adalah pembayaran
   if (txToDelete.terkaitDebtId) {
+    await deleteDebtPaymentByTransactionId(id);
+    debtDirtyRef.current = true;
     setDebts(prevDebts => {
       return prevDebts.map(d => {
         if (d.id === txToDelete.terkaitDebtId) {
@@ -648,7 +736,8 @@ export default function App() {
     });
   }
 
-  // 4. Hapus dari state React
+  // 4. Hapus dari state React & cache lokal
+  txDirtyRef.current = true;
   setTransactions(prev => prev.filter(t => t.id !== id));
 
   setDeletingTxId(null);
@@ -678,6 +767,7 @@ export default function App() {
       setGoldMetaMap(removeGoldMetaOverride(savedAset.id));
     }
 
+    asetDirtyRef.current = true;
     setAsetList(prev => {
       const index = prev.findIndex(a => a.id === savedAset.id);
       if (index >= 0) {
@@ -696,6 +786,7 @@ export default function App() {
 
     // 2. Hapus metadata emas & state React
     setGoldMetaMap(removeGoldMetaOverride(id));
+    asetDirtyRef.current = true;
     setAsetList(prev => prev.filter(a => a.id !== id));
 
     setDeletingAsetId(null);
@@ -749,9 +840,11 @@ export default function App() {
       createdAt: Date.now(),
     };
 
+    txDirtyRef.current = true;
     setTransactions(prev => [newTx, ...prev]);
 
     // 2. Update atau lepas kepemilikan aset yang dijual
+    asetDirtyRef.current = true;
     if (isJualSebagian && sisaNilaiBukuAset > 0) {
       const updatedAset: AsetTabungan = {
         ...aset,
@@ -767,6 +860,7 @@ export default function App() {
 
     // 3. Jika hasil penjualan masuk ke pos tabungan cash tertentu
     if (tujuanHasil === 'tabungan' && targetTabunganId) {
+      asetDirtyRef.current = true;
       setAsetList(prev => {
         return prev.map(a => {
           if (a.id === targetTabunganId) {
@@ -806,6 +900,7 @@ export default function App() {
   };
 
   const handleSaveDebt = (savedDebt: DebtRecord) => {
+    debtDirtyRef.current = true;
     setDebts(prev => {
       const index = prev.findIndex(d => d.id === savedDebt.id);
       if (index >= 0) {
@@ -822,7 +917,8 @@ export default function App() {
   // 1. Hapus utang/piutang dan pembayaran terkait dari Supabase
   await deleteDebtInSupabase(id);
 
-  // 2. Hapus dari state React
+  // 2. Hapus dari state React & cache lokal
+  debtDirtyRef.current = true;
   setDebts(prev => prev.filter(d => d.id !== id));
 
   setDeletingDebtId(null);
@@ -861,6 +957,7 @@ export default function App() {
       createdAt: Date.now()
     };
 
+    txDirtyRef.current = true;
     setTransactions(prev => [newTx, ...prev]);
 
     const newSisa = Math.max(debt.sisaNominal - nominal, 0);
@@ -875,6 +972,7 @@ export default function App() {
       kasTransactionId: txId
     };
 
+    debtDirtyRef.current = true;
     setDebts(prev => {
       return prev.map(d => {
         if (d.id === debtId) {
@@ -894,11 +992,15 @@ export default function App() {
     setActiveDebtForPayment(null);
   };
 
-  const handleResetData = () => {
+  const handleResetData = async () => {
     if (window.confirm('Apakah Anda yakin ingin memuat kembali contoh data awal (Buku Kas, Petty Cash, Aset, dan Utang Piutang)?')) {
-      setTransactions(getDefaultTransactions());
-      setAsetList(getDefaultAset());
-      setDebts(getDefaultDebts());
+      const defTx = getDefaultTransactions();
+      const defAset = getDefaultAset();
+      const defDebts = getDefaultDebts();
+
+      setTransactions(defTx);
+      setAsetList(defAset);
+      setDebts(defDebts);
       setSelectedMonth('semua');
       setFilterType('semua');
       setPettyCashFilter('semua');
@@ -907,6 +1009,11 @@ export default function App() {
       setDebtFilter('semua');
       setSearchQuery('');
       setDebtSearchQuery('');
+
+      const res = await replaceAllDataInSupabase(defTx, defAset, defDebts);
+      if (!res.ok && isSupabaseConfigured() && res.error) {
+        setSyncWarning(`Gagal mereset data ke Supabase: ${res.error}`);
+      }
     }
   };
 
@@ -1016,6 +1123,42 @@ export default function App() {
       {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
         
+        {/* Banner Peringatan jika Sinkronisasi Supabase Gagal / Env Vercel Belum Terpasang */}
+        {syncWarning && (
+          <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <BadgeAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="text-xs leading-relaxed">
+                <span className="font-bold block text-amber-950">
+                  Sinkronisasi Supabase Belum Aktif
+                </span>
+                <span className="text-amber-900">
+                  {syncWarning} Pastikan <code className="font-mono bg-amber-100 px-1 rounded">VITE_SUPABASE_URL</code> dan <code className="font-mono bg-amber-100 px-1 rounded">VITE_SUPABASE_ANON_KEY</code> sudah diisi di Vercel Environment Variables lalu Redeploy.
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <button
+                type="button"
+                onClick={() => refreshFromSupabase(false)}
+                disabled={isSyncingSupabase}
+                className="px-3 py-1.5 text-xs font-semibold bg-amber-900 hover:bg-amber-800 text-white rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSupabase ? 'animate-spin' : ''}`} />
+                <span>{isSyncingSupabase ? 'Menyinkronkan...' : 'Coba Sinkron Ulang'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSyncWarning(null)}
+                className="p-1 text-amber-700 hover:text-amber-950 rounded-lg cursor-pointer transition-colors"
+                aria-label="Tutup peringatan"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Banner Notifikasi Realisasi Penjualan Aset */}
         {saleNotification && (
           <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 shadow-xs animate-fade-in ${
@@ -2995,7 +3138,7 @@ export default function App() {
             <span>Kas Rekening, Petty Cash, Tabungan & Aset, Utang dan Piutang Terintegrasi</span>
           </div>
           <div>
-            Tersinkronisasi dengan database Supabase
+            {syncWarning ? 'Mode Lokal (Belum tersinkron ke Supabase)' : 'Tersinkronisasi dengan database Supabase'}
           </div>
         </div>
       </footer>

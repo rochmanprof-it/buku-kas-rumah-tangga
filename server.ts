@@ -286,6 +286,29 @@ async function startServer() {
   const app = express();
   app.use(express.json());
 
+  app.get('/api/supabase-config', (_req, res) => {
+    const url = (
+      process.env.VITE_SUPABASE_URL ||
+      process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      process.env.SUPABASE_URL ||
+      ''
+    ).trim();
+
+    const anonKey = (
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      ''
+    ).trim();
+
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    return res.json({
+      configured: Boolean(url && anonKey && !url.includes('placeholder')),
+      url,
+      anonKey,
+    });
+  });
+
   app.get('/api/gold-prices', async (req, res) => {
     try {
       const forceRefresh = req.query.force === '1' || req.query.force === 'true';
