@@ -33,7 +33,14 @@ import {
   ArrowRightLeft,
   ChevronDown,
   RefreshCw,
-  ExternalLink
+  ExternalLink,
+  Eye,
+  EyeOff,
+  MoreVertical,
+  Home,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import {
   KasTransaction,
@@ -69,7 +76,7 @@ import {
 } from './utils/storage';
 import { isSupabaseConfigured } from './utils/supabase';
 import { getDefaultTransactions, getDefaultAset, getDefaultDebts } from './data/defaultData';
-import { formatRupiah, formatDateIndo, getCurrentMonthKey, getMonthNameIndo } from './utils/formatters';
+import { formatRupiah, formatDateIndo, formatDateShort, getCurrentMonthKey, getMonthNameIndo } from './utils/formatters';
 import {
   loadCachedGoldPrices,
   saveCachedGoldPrices,
@@ -87,8 +94,36 @@ import { AsetModal } from './components/AsetModal';
 import { DebtModal } from './components/DebtModal';
 import { DebtPaymentModal } from './components/DebtPaymentModal';
 import { JualAsetModal, JualAsetSubmitPayload } from './components/JualAsetModal';
+import { CashflowDonutChart } from './components/CashflowDonutChart';
 
 type ActiveViewTab = 'kas' | 'petty_cash' | 'aset' | 'utang_piutang';
+
+const DOA_REZEKI_LIST = [
+  {
+    judul: 'Doa Memohon Rezeki Halal & Berkah',
+    sumber: 'HR. Ibnu Majah',
+    arab: 'اَللّٰهُمَّ إِنِّي أَسْأَلُكَ عِلْمًا نَافِعًا، وَرِزْقًا طَيِّبًا، وَعَمَلًا مُتَقَبَّلًا',
+    latin: "Allāhumma innī as'aluka 'ilman nāfi'an, wa rizqan ṭayyiban, wa 'amalan mutaqabbalan.",
+    arti: 'Ya Allah, sungguh aku memohon kepada-Mu ilmu yang bermanfaat, rezeki yang baik (halal), dan amal yang diterima.',
+    ringkas: 'Ya Allah, karuniakanlah rezeki yang baik, halal, dan penuh berkah.',
+  },
+  {
+    judul: 'Doa Kecukupan Rezeki & Bebas Utang',
+    sumber: 'HR. Tirmidzi',
+    arab: 'اَللّٰهُمَّ اكْفِنِي بِحَلَالِكَ عَنْ حَرَامِكَ، وَأَغْنِنِي بِفَضْلِكَ عَمَّنْ سِوَاكَ',
+    latin: "Allāhummakfinī biḥalālika 'an ḥarāmik, wa aghninī bifaḍlika 'amman siwāk.",
+    arti: 'Ya Allah, cukupkanlah aku dengan rezeki halal-Mu sehingga terhindar dari yang haram, dan kayakanlah aku dengan karunia-Mu dari selain-Mu.',
+    ringkas: 'Ya Allah, cukupkanlah kami dengan rezeki halal-Mu dan lapangkan urusan kami.',
+  },
+  {
+    judul: 'Doa Memohon Kebaikan & Kelapangan Rezeki',
+    sumber: 'QS. Al-Qashash: 24',
+    arab: 'رَبِّ إِنِّي لِمَا أَنْزَلْتَ إِلَيَّ مِنْ خَيْرٍ فَقِيرٌ',
+    latin: 'Rabbi innī limā anzalta ilayya min khairin faqīr.',
+    arti: 'Ya Tuhanku, sesungguhnya aku sangat memerlukan sesuatu kebaikan (rezeki) yang Engkau turunkan kepadaku.',
+    ringkas: 'Ya Tuhanku, sesungguhnya aku sangat membutuhkan kebaikan yang Engkau turunkan.',
+  },
+];
 
 export default function App() {
   const [transactions, setTransactions] = useState<KasTransaction[]>([]);
@@ -101,12 +136,14 @@ export default function App() {
   // Filters for Kas
   const [filterType, setFilterType] = useState<'semua' | 'pemasukan' | 'pengeluaran' | 'petty_cash' | 'tabungan' | 'utang' | 'piutang'>('semua');
   const [selectedMonth, setSelectedMonth] = useState<string>('semua');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Filters for Petty Cash
   const [pettyCashFilter, setPettyCashFilter] = useState<'semua' | 'belanja' | 'isi' | 'setor'>('semua');
   const [pettyCashMonth, setPettyCashMonth] = useState<string>('semua');
   const [pettyCashSearchQuery, setPettyCashSearchQuery] = useState<string>('');
+  const [selectedPettyCashCategory, setSelectedPettyCashCategory] = useState<string | null>(null);
 
   // Filters for Utang & Piutang
   const [debtFilter, setDebtFilter] = useState<'semua' | 'utang' | 'piutang' | 'belum_lunas' | 'lunas'>('semua');
@@ -154,9 +191,21 @@ export default function App() {
   const [deletingAsetId, setDeletingAsetId] = useState<string | null>(null);
   const [deletingDebtId, setDeletingDebtId] = useState<string | null>(null);
 
-  // Dropdown Total Kas (Kas Rekening + Petty Cash)
+  // Dropdown & Privacy Controls (ala BYOND BSI / BRImo)
+  const [hideBalances, setHideBalances] = useState(false);
   const [isTotalKasDropdownOpen, setIsTotalKasDropdownOpen] = useState(false);
   const totalKasDropdownRef = useRef<HTMLDivElement | null>(null);
+  const [isQuickAddMenuOpen, setIsQuickAddMenuOpen] = useState(false);
+  const quickAddMenuRef = useRef<HTMLDivElement | null>(null);
+  const [isHeroMoreMenuOpen, setIsHeroMoreMenuOpen] = useState(false);
+  const heroMoreMenuRef = useRef<HTMLDivElement | null>(null);
+  const [isSavingsDropdownOpen, setIsSavingsDropdownOpen] = useState(false);
+  const savingsDropdownRef = useRef<HTMLDivElement | null>(null);
+  const [isKasActionsMenuOpen, setIsKasActionsMenuOpen] = useState(false);
+  const kasActionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const historySectionRef = useRef<HTMLDivElement | null>(null);
+  const [isDoaModalOpen, setIsDoaModalOpen] = useState(false);
+  const [doaIndex, setDoaIndex] = useState(0);
 
   // Live Gold & Silver Prices (Antam, UBS, Galeri 24, Perak) & Weight/Brand Meta
   const [goldPrices, setGoldPrices] = useState<GoldPriceSnapshot | null>(() => loadCachedGoldPrices());
@@ -177,14 +226,24 @@ export default function App() {
   const asetDirtyRef = useRef(false);
   const debtDirtyRef = useRef(false);
 
-  // Close Total Kas dropdown on outside click
+  // Close all dropdown menus on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (
-        totalKasDropdownRef.current &&
-        !totalKasDropdownRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node;
+      if (totalKasDropdownRef.current && !totalKasDropdownRef.current.contains(target)) {
         setIsTotalKasDropdownOpen(false);
+      }
+      if (quickAddMenuRef.current && !quickAddMenuRef.current.contains(target)) {
+        setIsQuickAddMenuOpen(false);
+      }
+      if (heroMoreMenuRef.current && !heroMoreMenuRef.current.contains(target)) {
+        setIsHeroMoreMenuOpen(false);
+      }
+      if (savingsDropdownRef.current && !savingsDropdownRef.current.contains(target)) {
+        setIsSavingsDropdownOpen(false);
+      }
+      if (kasActionsMenuRef.current && !kasActionsMenuRef.current.contains(target)) {
+        setIsKasActionsMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -435,24 +494,45 @@ export default function App() {
     return calculateCashMetrics(raw);
   }, [transactions, pettyCashMonth]);
 
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    transactions.forEach((t) => {
+      if (t.kategori && t.kategori.trim()) {
+        set.add(t.kategori.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id-ID'));
+  }, [transactions]);
+
   const pettyCashCategoryBreakdown = useMemo(() => {
-    const map = new Map<string, number>();
+    const map = new Map<string, { total: number; items: KasTransaction[] }>();
     let totalSpent = 0;
     for (const t of pettyCashPeriodDataset) {
       if (!isPettyCashTransfer(t) && t.jenis === 'pengeluaran' && t.metodeKas === METODE_PETTY_CASH) {
         const cat = t.kategori || 'Lain-lain';
-        map.set(cat, (map.get(cat) || 0) + t.nominal);
+        const existing = map.get(cat) || { total: 0, items: [] };
+        existing.total += t.nominal;
+        existing.items.push(t);
+        map.set(cat, existing);
         totalSpent += t.nominal;
       }
     }
     return Array.from(map.entries())
-      .map(([kategori, total]) => ({
+      .map(([kategori, data]) => ({
         kategori,
-        total,
-        persen: totalSpent > 0 ? (total / totalSpent) * 100 : 0,
+        total: data.total,
+        persen: totalSpent > 0 ? (data.total / totalSpent) * 100 : 0,
+        items: data.items.sort(
+          (a, b) => new Date(b.tanggal).getTime() - new Date(a.tanggal).getTime() || b.createdAt - a.createdAt
+        ),
       }))
       .sort((a, b) => b.total - a.total);
   }, [pettyCashPeriodDataset]);
+
+  const activePettyCashCategoryDetail = useMemo(() => {
+    if (!selectedPettyCashCategory) return null;
+    return pettyCashCategoryBreakdown.find((item) => item.kategori === selectedPettyCashCategory) || null;
+  }, [pettyCashCategoryBreakdown, selectedPettyCashCategory]);
 
   // Total pengeluaran yang dialirkan masuk ke tabungan
   const totalMasukTabungan = useMemo(() => {
@@ -541,6 +621,7 @@ export default function App() {
       if (filterType === 'piutang' && (t.terkaitDebtTipe !== 'piutang')) return false;
       
       if (selectedMonth !== 'semua' && !t.tanggal.startsWith(selectedMonth)) return false;
+      if (selectedCategoryFilter !== 'semua' && (t.kategori || 'Lain-lain') !== selectedCategoryFilter) return false;
       
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -554,7 +635,7 @@ export default function App() {
       }
       return true;
     }).sort((a, b) => new Date(b.tanggal).getTime() - new Date(a.tanggal).getTime() || b.createdAt - a.createdAt);
-  }, [transactions, filterType, selectedMonth, searchQuery]);
+  }, [transactions, filterType, selectedMonth, selectedCategoryFilter, searchQuery]);
 
   // Filtered transactions for the Petty Cash ledger
   const allPettyCashTransactions = useMemo(() => {
@@ -1056,78 +1137,183 @@ export default function App() {
     }
   };
 
+  const displayRp = (amount: number) => (hideBalances ? 'Rp ••••••' : formatRupiah(amount));
+
   return (
-    <div className="min-h-screen bg-[#EDF1F6] text-slate-800 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#F2F6F9] text-slate-800 flex flex-col">
       
-      {/* Top Bar Header */}
-      <header className="sticky top-0 z-30 bg-[#0F241E] text-white border-b border-emerald-950/60 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      {/* Top Bar Header (Clean 3-Zone Top Bar, static on mobile for 15% sticky cap) */}
+      <header className="md:sticky md:top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
           
-          {/* Wordmark */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+          {/* Zone 1: Single-line Friendly Brand */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('kas')}
+            className="flex items-center gap-2.5 shrink-0 cursor-pointer text-left"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#00A39D] to-[#0B5D59] text-white flex items-center justify-center shadow-xs shrink-0">
               <Wallet className="w-5 h-5" />
             </div>
-            <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap">
-              BukuKas<span className="text-emerald-400">.RumahTangga</span>
+            <span className="font-display text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap">
+              Buku<span className="text-[#008C86]">Kas</span>
             </span>
-          </div>
+          </button>
 
-          {/* Right Header: Quick Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 2: Desktop Navigation Links */}
+          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold">
             <button
-              onClick={() => handleOpenPettyCashTransfer('isi')}
-              className="px-3.5 py-2 text-xs font-semibold text-teal-100 bg-teal-900/60 hover:bg-teal-800/80 border border-teal-700/60 rounded-lg transition-colors cursor-pointer hidden sm:flex items-center gap-1.5 whitespace-nowrap"
-              title="Tarik tunai dari rekening ke dompet Petty Cash"
+              type="button"
+              onClick={() => setActiveTab('kas')}
+              className={`py-5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'kas'
+                  ? 'border-[#009B95] text-[#008C86]'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <Banknote className="w-4 h-4 text-teal-300" />
-              <span>Isi Petty Cash</span>
+              Beranda
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('petty_cash')}
+              className={`py-5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'petty_cash'
+                  ? 'border-[#009B95] text-[#008C86]'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Uang Tunai
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('aset')}
+              className={`py-5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'aset'
+                  ? 'border-[#009B95] text-[#008C86]'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Tabungan & Emas
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('utang_piutang')}
+              className={`py-5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'utang_piutang'
+                  ? 'border-[#009B95] text-[#008C86]'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Utang & Piutang
+            </button>
+          </nav>
+
+          {/* Zone 3: 1 Primary Action Dropdown (+ Catat Baru) */}
+          <div ref={quickAddMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsQuickAddMenuOpen((prev) => !prev)}
+              className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#009B95] hover:bg-[#00837E] rounded-xl shadow-xs transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Catat</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                  isQuickAddMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
 
-            <button
-              onClick={() => handleOpenCreateTx('pemasukan', undefined, activeTab === 'petty_cash' ? METODE_PETTY_CASH : 'Bank Transfer')}
-              className="px-3.5 py-2 text-xs font-semibold text-emerald-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <ArrowUpRight className="w-4 h-4" />
-              <span className="hidden sm:inline">+ Pemasukan</span>
-              <span className="sm:hidden">+ Masuk</span>
-            </button>
+            {isQuickAddMenuOpen && (
+              <div className="absolute right-0 top-full mt-2 w-60 z-40 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickAddMenuOpen(false);
+                    handleOpenCreateTx('pemasukan', undefined, activeTab === 'petty_cash' ? METODE_PETTY_CASH : 'Bank Transfer');
+                  }}
+                  className="w-full px-3 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-teal-50 hover:text-teal-900 rounded-xl flex items-center gap-2.5 cursor-pointer"
+                >
+                  <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <ArrowUpRight className="w-4 h-4" />
+                  </span>
+                  <span>Catat Uang Masuk</span>
+                </button>
 
-            <button
-              onClick={() => handleOpenCreateTx('pengeluaran', undefined, activeTab === 'petty_cash' ? METODE_PETTY_CASH : 'Bank Transfer')}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <ArrowDownRight className="w-4 h-4" />
-              <span className="hidden sm:inline">+ Pengeluaran</span>
-              <span className="sm:hidden">+ Keluar</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickAddMenuOpen(false);
+                    handleOpenCreateTx('pengeluaran', undefined, activeTab === 'petty_cash' ? METODE_PETTY_CASH : 'Bank Transfer');
+                  }}
+                  className="w-full px-3 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-rose-50 hover:text-rose-900 rounded-xl flex items-center gap-2.5 cursor-pointer"
+                >
+                  <span className="w-7 h-7 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                    <ArrowDownRight className="w-4 h-4" />
+                  </span>
+                  <span>Catat Pengeluaran</span>
+                </button>
 
-            <button
-              onClick={() => handleOpenCreateDebt('utang')}
-              className="px-3.5 py-2 text-xs font-semibold text-slate-100 bg-white/10 hover:bg-white/20 border border-white/15 rounded-lg transition-colors cursor-pointer hidden md:flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <HandCoins className="w-4 h-4 text-slate-200" />
-              <span>+ Utang/Piutang</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickAddMenuOpen(false);
+                    handleOpenPettyCashTransfer('isi');
+                  }}
+                  className="w-full px-3 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-teal-50 hover:text-teal-900 rounded-xl flex items-center gap-2.5 cursor-pointer"
+                >
+                  <span className="w-7 h-7 rounded-lg bg-teal-100 text-[#008C86] flex items-center justify-center shrink-0">
+                    <Banknote className="w-4 h-4" />
+                  </span>
+                  <span>Isi Uang Tunai</span>
+                </button>
+
+                <div className="my-1 border-t border-slate-100" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickAddMenuOpen(false);
+                    handleOpenCreateAset('cash');
+                  }}
+                  className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-xl flex items-center gap-2.5 cursor-pointer"
+                >
+                  <PiggyBank className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>Tambah Tabungan / Emas</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickAddMenuOpen(false);
+                    handleOpenCreateDebt('utang');
+                  }}
+                  className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-xl flex items-center gap-2.5 cursor-pointer"
+                >
+                  <HandCoins className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Catat Utang / Piutang</span>
+                </button>
+              </div>
+            )}
           </div>
 
         </div>
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-5 pb-24 md:pb-10 space-y-5">
         
-        {/* Banner Peringatan jika Sinkronisasi Supabase Gagal / Env Vercel Belum Terpasang */}
+        {/* Banner Peringatan Sinkronisasi */}
         {syncWarning && (
-          <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <BadgeAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <div className="text-sm leading-relaxed">
                 <span className="font-bold block text-amber-950">
-                  Sinkronisasi Supabase Belum Aktif
+                  Penyimpanan Cloud Belum Aktif
                 </span>
                 <span className="text-xs text-amber-900">
-                  {syncWarning} Pastikan <code className="font-mono bg-amber-100 px-1 rounded">VITE_SUPABASE_URL</code> dan <code className="font-mono bg-amber-100 px-1 rounded">VITE_SUPABASE_ANON_KEY</code> sudah diisi di Vercel Environment Variables lalu Redeploy.
+                  {syncWarning}
                 </span>
               </div>
             </div>
@@ -1136,10 +1322,10 @@ export default function App() {
                 type="button"
                 onClick={() => refreshFromSupabase(false)}
                 disabled={isSyncingSupabase}
-                className="px-3.5 py-2 text-xs font-semibold bg-amber-900 hover:bg-amber-800 text-white rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                className="px-3.5 py-2 text-xs font-semibold bg-amber-900 hover:bg-amber-800 text-white rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSupabase ? 'animate-spin' : ''}`} />
-                <span>{isSyncingSupabase ? 'Menyinkronkan...' : 'Coba Sinkron Ulang'}</span>
+                <span>{isSyncingSupabase ? 'Menyinkronkan...' : 'Coba Lagi'}</span>
               </button>
               <button
                 type="button"
@@ -1153,18 +1339,18 @@ export default function App() {
           </div>
         )}
 
-        {/* Banner Notifikasi Realisasi Penjualan Aset */}
+        {/* Banner Notifikasi Penjualan Aset */}
         {saleNotification && (
-          <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 shadow-xs ${
+          <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 shadow-xs ${
             saleNotification.type === 'untung'
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
               : saleNotification.type === 'rugi'
-              ? 'bg-rose-50 border-rose-300 text-rose-950'
-              : 'bg-indigo-50 border-indigo-300 text-indigo-950'
+              ? 'bg-rose-50 border-rose-200 text-rose-950'
+              : 'bg-blue-50 border-blue-200 text-blue-950'
           }`}>
             <div className="flex items-center gap-2.5">
-              <div className={`p-2 rounded-lg ${
-                saleNotification.type === 'untung' ? 'bg-emerald-200 text-emerald-900' : 'bg-rose-200 text-rose-900'
+              <div className={`p-2 rounded-xl shrink-0 ${
+                saleNotification.type === 'untung' ? 'bg-emerald-200/80 text-emerald-900' : 'bg-rose-200/80 text-rose-900'
               }`}>
                 <Tag className="w-4 h-4" />
               </div>
@@ -1174,745 +1360,854 @@ export default function App() {
             </div>
             <button
               onClick={() => setSaleNotification(null)}
-              className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg cursor-pointer transition-colors"
+              className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg cursor-pointer transition-colors shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        {/* Title & View Switcher */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-3 border-b border-slate-300/70">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              {activeTab === 'kas' && 'Buku Kas & Mutasi Rekening'}
-              {activeTab === 'petty_cash' && 'Petty Cash (Cash di Tangan)'}
-              {activeTab === 'aset' && 'Daftar Aset & Tabungan Keluarga'}
-              {activeTab === 'utang_piutang' && 'Catatan Utang & Piutang'}
-            </h1>
-            <p className="text-sm text-slate-600 mt-0.5">
-              {activeTab === 'kas' && 'Catat uang masuk rekening, tarik tunai Petty Cash, dan pengeluaran keluarga.'}
-              {activeTab === 'petty_cash' && 'Catat penarikan tunai (misal Rp 500rb/minggu) dan lacak detail belanja cash harian.'}
-              {activeTab === 'aset' && 'Pos tabungan darurat, emas, dan simpanan keluarga yang terakumulasi.'}
-              {activeTab === 'utang_piutang' && 'Bayar utang mengurangi kas, terima pelunasan piutang menambah kas.'}
-            </p>
-          </div>
-
-          {/* Segmented View Switcher */}
-          <div className="flex items-center gap-1 p-1.5 bg-slate-200/80 rounded-xl self-start lg:self-auto border border-slate-300/70 overflow-x-auto max-w-full">
-            <button
-              onClick={() => setActiveTab('kas')}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeTab === 'kas'
-                  ? 'bg-[#0F241E] text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
-              }`}
-            >
-              <Wallet className={`w-3.5 h-3.5 ${activeTab === 'kas' ? 'text-emerald-400' : 'text-emerald-700'}`} />
-              <span>Buku Kas ({transactions.length})</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('petty_cash')}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeTab === 'petty_cash'
-                  ? 'bg-[#0F241E] text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
-              }`}
-            >
-              <Banknote className={`w-3.5 h-3.5 ${activeTab === 'petty_cash' ? 'text-teal-300' : 'text-teal-700'}`} />
-              <span>Petty Cash ({allPettyCashTransactions.length})</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('aset')}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeTab === 'aset'
-                  ? 'bg-[#0F241E] text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
-              }`}
-            >
-              <PiggyBank className={`w-3.5 h-3.5 ${activeTab === 'aset' ? 'text-indigo-300' : 'text-indigo-700'}`} />
-              <span>Tabungan ({asetList.length})</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('utang_piutang')}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeTab === 'utang_piutang'
-                  ? 'bg-[#0F241E] text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
-              }`}
-            >
-              <HandCoins className={`w-3.5 h-3.5 ${activeTab === 'utang_piutang' ? 'text-rose-300' : 'text-rose-700'}`} />
-              <span>Utang & Piutang ({debts.filter(d => d.status === 'belum_lunas').length})</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 6 Main Financial KPI Cards (Total Kas Dropdown, Petty Cash, Tabungan Cash, Aset & Emas, Utang, Piutang) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+        {/* HERO BALANCE & RINGKASAN RINGKAS (Gaya BYOND BSI & BRImo) */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           
-          {/* 1. Total Kas (Focal Dark Anchor + Dropdown: Kas Rekening + Petty Cash) */}
-          <div
-            ref={totalKasDropdownRef}
-            className="relative bg-[#0F2922] text-white border border-emerald-900/60 rounded-xl p-4 shadow-sm flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between mb-2">
+          {/* Kartu Hero Saldo Utama (Teal Gradient ala BYOND BSI) */}
+          <div className="lg:col-span-7 bg-gradient-to-br from-[#0A4D4A] via-[#0E6A65] to-[#009B95] text-white rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-5 relative">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs sm:text-sm font-medium text-teal-100">
+                    Total Uang Kas Anda
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHideBalances((prev) => !prev)}
+                    className="p-1 rounded-lg text-teal-100 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    title={hideBalances ? 'Tampilkan nominal' : 'Sembunyikan nominal'}
+                    aria-label={hideBalances ? 'Tampilkan nominal saldo' : 'Sembunyikan nominal saldo'}
+                  >
+                    {hideBalances ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+
+                <div className="font-display text-3xl sm:text-4xl font-extrabold tabular-nums tracking-tight mt-1.5 text-white">
+                  {displayRp(saldoKas)}
+                </div>
+
+                <p className="text-xs text-teal-100/90 mt-1.5 tabular-nums">
+                  Rekening: <strong className="text-white">{displayRp(saldoKasBank)}</strong>
+                  <span className="mx-2 text-teal-200/60">·</span>
+                  Tunai: <strong className="text-white">{displayRp(saldoPettyCash)}</strong>
+                </p>
+              </div>
+
+              {/* Dropdown Rincian Saldo */}
+              <div ref={totalKasDropdownRef} className="relative shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsTotalKasDropdownOpen((prev) => !prev)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-200 hover:text-white cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 border border-white/20 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
                 >
-                  <span>Total Kas</span>
+                  <span>Rincian</span>
                   <ChevronDown
-                    className={`w-3.5 h-3.5 text-emerald-300 transition-transform duration-150 ${
+                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
                       isTotalKasDropdownOpen ? 'rotate-180' : ''
                     }`}
                   />
                 </button>
+
+                {isTotalKasDropdownOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-72 z-40 bg-white text-slate-800 border border-slate-200 rounded-2xl shadow-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <span className="text-xs font-bold text-slate-800">
+                        Rincian Uang Kas
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsTotalKasDropdownOpen(false)}
+                        className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+                          <Landmark className="w-3.5 h-3.5 text-[#008C86]" />
+                          <span>Di Rekening Bank</span>
+                        </div>
+                        <div className={`text-sm font-bold tabular-nums mt-0.5 ${saldoKasBank >= 0 ? 'text-slate-900' : 'text-rose-600'}`}>
+                          {displayRp(saldoKasBank)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsTotalKasDropdownOpen(false);
+                          handleOpenPettyCashTransfer('isi');
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-[#008C86] bg-teal-50 hover:bg-teal-100 rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        Tarik Tunai
+                      </button>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-teal-900 flex items-center gap-1.5">
+                          <Banknote className="w-3.5 h-3.5 text-[#008C86]" />
+                          <span>Uang Tunai (Dompet)</span>
+                        </div>
+                        <div className={`text-sm font-bold tabular-nums mt-0.5 ${saldoPettyCash >= 0 ? 'text-teal-950' : 'text-rose-600'}`}>
+                          {displayRp(saldoPettyCash)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsTotalKasDropdownOpen(false);
+                          setActiveTab('petty_cash');
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-[#008C86] bg-white hover:bg-teal-100 border border-teal-200 rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        Detail
+                      </button>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-500">Kekayaan Bersih</span>
+                      <span className="font-bold tabular-nums text-slate-900">
+                        {displayRp(totalKekayaanBersih)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 4 Tombol Aksi Cepat (BRImo / BYOND Style) */}
+            <div className="grid grid-cols-4 gap-2 sm:gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => handleOpenCreateTx('pemasukan', undefined, activeTab === 'petty_cash' ? METODE_PETTY_CASH : 'Bank Transfer')}
+                className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-2xl bg-white/12 hover:bg-white/22 transition-colors cursor-pointer min-h-[72px]"
+              >
+                <span className="w-9 h-9 rounded-xl bg-emerald-400 text-emerald-950 flex items-center justify-center shadow-xs">
+                  <ArrowUpRight className="w-5 h-5" />
+                </span>
+                <span className="text-[11px] sm:text-xs font-semibold text-white text-center leading-tight">
+                  Uang Masuk
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenCreateTx('pengeluaran', undefined, activeTab === 'petty_cash' ? METODE_PETTY_CASH : 'Bank Transfer')}
+                className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-2xl bg-white/12 hover:bg-white/22 transition-colors cursor-pointer min-h-[72px]"
+              >
+                <span className="w-9 h-9 rounded-xl bg-rose-400 text-white flex items-center justify-center shadow-xs">
+                  <ArrowDownRight className="w-5 h-5" />
+                </span>
+                <span className="text-[11px] sm:text-xs font-semibold text-white text-center leading-tight">
+                  Pengeluaran
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenPettyCashTransfer('isi')}
+                className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-2xl bg-white/12 hover:bg-white/22 transition-colors cursor-pointer min-h-[72px]"
+              >
+                <span className="w-9 h-9 rounded-xl bg-amber-300 text-amber-950 flex items-center justify-center shadow-xs">
+                  <Banknote className="w-5 h-5" />
+                </span>
+                <span className="text-[11px] sm:text-xs font-semibold text-white text-center leading-tight">
+                  Isi Tunai
+                </span>
+              </button>
+
+              {/* Dropdown Menu Lainnya */}
+              <div ref={heroMoreMenuRef} className="relative">
                 <button
                   type="button"
-                  onClick={() => setIsTotalKasDropdownOpen((prev) => !prev)}
-                  title="Lihat rincian Kas Rekening & Petty Cash"
-                  className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
-                    saldoKas >= 0
-                      ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
-                      : 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
-                  }`}
+                  onClick={() => setIsHeroMoreMenuOpen((prev) => !prev)}
+                  className="w-full h-full flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-2xl bg-white/12 hover:bg-white/22 transition-colors cursor-pointer min-h-[72px]"
                 >
-                  <Wallet className="w-4 h-4" />
+                  <span className="w-9 h-9 rounded-xl bg-white/90 text-[#0A4D4A] flex items-center justify-center shadow-xs">
+                    <ChevronDown className={`w-5 h-5 transition-transform duration-150 ${isHeroMoreMenuOpen ? 'rotate-180' : ''}`} />
+                  </span>
+                  <span className="text-[11px] sm:text-xs font-semibold text-white text-center leading-tight">
+                    Lainnya
+                  </span>
                 </button>
-              </div>
-              
-              <button
-                type="button"
-                onClick={() => setIsTotalKasDropdownOpen((prev) => !prev)}
-                className={`text-left text-xl font-bold font-mono tabular-nums tracking-tight cursor-pointer hover:opacity-90 transition-opacity ${
-                  saldoKas >= 0 ? 'text-white' : 'text-rose-300'
-                }`}
-              >
-                {formatRupiah(saldoKas)}
-              </button>
-            </div>
 
-            <div className="text-xs text-emerald-200/80 mt-3 pt-2.5 border-t border-emerald-800/70 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setIsTotalKasDropdownOpen((prev) => !prev)}
-                className="truncate text-left hover:text-white cursor-pointer"
-              >
-                Rek + Petty Cash
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsTotalKasDropdownOpen((prev) => !prev)}
-                className="font-semibold text-emerald-300 hover:text-white cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-0.5"
-              >
-                <span>Rincian</span>
-                <ChevronDown
-                  className={`w-3 h-3 transition-transform duration-150 ${
-                    isTotalKasDropdownOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-            </div>
-
-            {isTotalKasDropdownOpen && (
-              <div className="absolute left-0 top-full mt-2 w-72 z-30 bg-white text-slate-800 border border-slate-200 rounded-xl shadow-xl p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <span className="text-xs font-bold text-slate-700">
-                    Rincian Saldo Kas
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsTotalKasDropdownOpen(false)}
-                    className="p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                      <Landmark className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Kas Rekening (Bank)</span>
-                    </div>
-                    <div className={`text-sm font-bold font-mono tabular-nums mt-0.5 ${saldoKasBank >= 0 ? 'text-slate-900' : 'text-rose-600'}`}>
-                      {formatRupiah(saldoKasBank)}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsTotalKasDropdownOpen(false);
-                      handleOpenPettyCashTransfer('isi');
-                    }}
-                    className="px-2.5 py-1 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md cursor-pointer whitespace-nowrap"
-                  >
-                    Isi Tunai →
-                  </button>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-teal-50/70 border border-teal-200/80 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-semibold text-teal-950 flex items-center gap-1.5">
-                      <Banknote className="w-3.5 h-3.5 text-teal-700" />
-                      <span>Petty Cash (Cash di Tangan)</span>
-                    </div>
-                    <div className={`text-sm font-bold font-mono tabular-nums mt-0.5 ${saldoPettyCash >= 0 ? 'text-teal-950' : 'text-rose-600'}`}>
-                      {formatRupiah(saldoPettyCash)}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsTotalKasDropdownOpen(false);
-                      setActiveTab('petty_cash');
-                    }}
-                    className="px-2.5 py-1 text-xs font-semibold text-teal-800 bg-white hover:bg-teal-100 border border-teal-200 rounded-md cursor-pointer whitespace-nowrap"
-                  >
-                    Detail →
-                  </button>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-600">Total Gabungan</span>
-                  <span className="font-bold font-mono tabular-nums text-slate-900">
-                    {formatRupiah(saldoKas)}
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 2. Petty Cash (Cash di Tangan) */}
-          <div className="bg-[#ECF7F5] border border-teal-200/90 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-teal-950">
-                  Petty Cash
-                </span>
-                <div className={`p-1.5 rounded-lg ${saldoPettyCash >= 0 ? 'bg-teal-100 text-teal-800' : 'bg-rose-100 text-rose-700'}`}>
-                  <Banknote className="w-4 h-4" />
-                </div>
-              </div>
-              
-              <div className={`text-xl font-bold font-mono tabular-nums tracking-tight ${saldoPettyCash >= 0 ? 'text-teal-950' : 'text-rose-700'}`}>
-                {formatRupiah(saldoPettyCash)}
-              </div>
-            </div>
-
-            <div className="text-xs text-teal-900/75 mt-3 pt-2.5 border-t border-teal-200/70 flex items-center justify-between gap-2">
-              <span className="truncate">Cash di tangan</span>
-              <button
-                onClick={() => setActiveTab('petty_cash')}
-                className="font-semibold text-teal-800 hover:text-teal-950 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Detail →
-              </button>
-            </div>
-          </div>
-
-          {/* 3. Tabungan Cash / Bank (Likuid) */}
-          <div className="bg-[#EEF2FB] border border-indigo-200/90 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-indigo-950">
-                  Tabungan Cash
-                </span>
-                <div className="p-1.5 bg-indigo-100 text-indigo-800 rounded-lg">
-                  <PiggyBank className="w-4 h-4" />
-                </div>
-              </div>
-              
-              <div className="text-xl font-bold font-mono tabular-nums text-indigo-950 tracking-tight">
-                {formatRupiah(totalTabunganCash)}
-              </div>
-            </div>
-
-            <div className="text-xs text-indigo-900/75 mt-3 pt-2.5 border-t border-indigo-200/70 flex items-center justify-between gap-2">
-              <span className="truncate">{cashSavingsItems.length} Pos</span>
-              <button 
-                onClick={() => { setActiveTab('aset'); setAsetFilter('cash'); }}
-                className="font-semibold text-indigo-800 hover:text-indigo-950 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Lihat →
-              </button>
-            </div>
-          </div>
-
-          {/* 4. Aset & Logam Mulia (Estimasi Jual Hari Ini) */}
-          <div className="bg-[#FCF5E4] border border-amber-200/90 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-amber-950">
-                  Aset & Emas
-                </span>
-                <div className="p-1.5 bg-amber-100 text-amber-800 rounded-lg">
-                  <Coins className="w-4 h-4" />
-                </div>
-              </div>
-              
-              <div
-                title={
-                  goldValuationSummary.hasLiveGold
-                    ? `Nilai aset berdasarkan estimasi harga jual/buyback emas hari ini (${goldPrices?.priceDate || 'terbaru'})`
-                    : 'Total nilai aset & logam mulia'
-                }
-                className="text-xl font-bold font-mono tabular-nums text-amber-950 tracking-tight"
-              >
-                {formatRupiah(totalAsetLogamMulia)}
-              </div>
-            </div>
-
-            <div className="text-xs text-amber-900/80 mt-3 pt-2.5 border-t border-amber-200/70 flex items-center justify-between gap-2">
-              <span className="truncate">
-                {goldValuationSummary.hasLiveGold ? (
-                  <span
-                    className={`font-mono font-semibold ${
-                      goldValuationSummary.unrealizedPnL >= 0 ? 'text-emerald-800' : 'text-rose-700'
-                    }`}
-                  >
-                    Est. jual {goldValuationSummary.unrealizedPnL >= 0 ? '+' : ''}
-                    {goldValuationSummary.unrealizedPct.toFixed(1)}%
-                  </span>
-                ) : (
-                  `${physicalAssetsItems.length} Pos`
-                )}
-              </span>
-              <button 
-                onClick={() => { setActiveTab('aset'); setAsetFilter('aset'); }}
-                className="font-semibold text-amber-900 hover:text-amber-950 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Lihat →
-              </button>
-            </div>
-          </div>
-
-          {/* 5. Sisa Utang Kita (Kewajiban) */}
-          <div className="bg-[#FDF0F2] border border-rose-200/90 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-rose-950">
-                  Sisa Utang
-                </span>
-                <div className="p-1.5 bg-rose-100 text-rose-700 rounded-lg">
-                  <ArrowDownRight className="w-4 h-4" />
-                </div>
-              </div>
-              
-              <div className="text-xl font-bold font-mono tabular-nums text-rose-700 tracking-tight">
-                {formatRupiah(totalSisaUtang)}
-              </div>
-            </div>
-
-            <div className="text-xs text-rose-900/75 mt-3 pt-2.5 border-t border-rose-200/70 flex items-center justify-between gap-2">
-              <span className="truncate">Kewajiban</span>
-              <button 
-                onClick={() => { setActiveTab('utang_piutang'); setDebtFilter('utang'); }}
-                className="font-semibold text-rose-700 hover:text-rose-900 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Bayar →
-              </button>
-            </div>
-          </div>
-
-          {/* 6. Sisa Piutang (Hak Tagih Kita) */}
-          <div className="bg-[#EBF7F0] border border-emerald-200/90 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-emerald-950">
-                  Sisa Piutang
-                </span>
-                <div className="p-1.5 bg-emerald-100 text-emerald-800 rounded-lg">
-                  <ArrowUpRight className="w-4 h-4" />
-                </div>
-              </div>
-              
-              <div className="text-xl font-bold font-mono tabular-nums text-emerald-800 tracking-tight">
-                {formatRupiah(totalSisaPiutang)}
-              </div>
-            </div>
-
-            <div className="text-xs text-emerald-900/75 mt-3 pt-2.5 border-t border-emerald-200/70 flex items-center justify-between gap-2">
-              <span className="truncate">Hak tagih</span>
-              <button 
-                onClick={() => { setActiveTab('utang_piutang'); setDebtFilter('piutang'); }}
-                className="font-semibold text-emerald-800 hover:text-emerald-950 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Terima →
-              </button>
-            </div>
-          </div>
-
-        </div>
-
-        {/* VIEW 1: TABEL BUKU KAS (Pemasukan, Kas, Pengeluaran) */}
-        {activeTab === 'kas' && (
-          <div className="space-y-4">
-            
-            {/* Filter Bar & Controls */}
-            <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                
-                {/* Segmented Filter */}
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 overflow-x-auto border border-slate-200/70">
-                  <button
-                    onClick={() => setFilterType('semua')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      filterType === 'semua'
-                        ? 'bg-[#0F241E] text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Semua ({transactions.length})
-                  </button>
-
-                  <button
-                    onClick={() => setFilterType('pemasukan')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      filterType === 'pemasukan'
-                        ? 'bg-emerald-700 text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Pemasukan ({transactions.filter(t => t.jenis === 'pemasukan' && !isPettyCashTransfer(t)).length})
-                  </button>
-
-                  <button
-                    onClick={() => setFilterType('pengeluaran')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      filterType === 'pengeluaran'
-                        ? 'bg-rose-700 text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Pengeluaran ({transactions.filter(t => t.jenis === 'pengeluaran' && !isPettyCashTransfer(t)).length})
-                  </button>
-
-                  <button
-                    onClick={() => setFilterType('petty_cash')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      filterType === 'petty_cash'
-                        ? 'bg-teal-800 text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Petty Cash ({allPettyCashTransactions.length})
-                  </button>
-
-                  <button
-                    onClick={() => setFilterType('tabungan')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      filterType === 'tabungan'
-                        ? 'bg-indigo-700 text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Masuk Tabungan ({transactions.filter(t => t.jenis === 'pengeluaran' && t.masukKeAsetId).length})
-                  </button>
-
-                  <button
-                    onClick={() => setFilterType('utang')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      filterType === 'utang'
-                        ? 'bg-rose-800 text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Bayar Utang ({transactions.filter(t => t.terkaitDebtTipe === 'utang').length})
-                  </button>
-
-                  <button
-                    onClick={() => setFilterType('piutang')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      filterType === 'piutang'
-                        ? 'bg-emerald-800 text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Terima Piutang ({transactions.filter(t => t.terkaitDebtTipe === 'piutang').length})
-                  </button>
-                </div>
-
-                {/* Period & Search Input */}
-                <div className="flex items-center gap-2 w-full lg:w-auto">
-                  <div className="flex items-center gap-1.5 text-xs text-slate-600 bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 shrink-0">
-                    <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                    <select
-                      value={selectedMonth}
-                      onChange={(e) => setSelectedMonth(e.target.value)}
-                      className="bg-transparent text-slate-900 font-semibold text-xs focus:outline-none cursor-pointer"
+                {isHeroMoreMenuOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-52 z-40 bg-white text-slate-800 border border-slate-200 rounded-2xl shadow-xl p-1.5 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsHeroMoreMenuOpen(false);
+                        handleOpenCreateDebt('utang');
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-rose-50 hover:text-rose-800 rounded-xl flex items-center gap-2 cursor-pointer"
                     >
-                      <option value="semua">Semua Periode</option>
-                      {availableMonths.map(m => (
-                        <option key={m} value={m}>{getMonthNameIndo(m)}</option>
-                      ))}
-                    </select>
+                      <HandCoins className="w-4 h-4 text-rose-600" />
+                      <span>Catat Utang Baru</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsHeroMoreMenuOpen(false);
+                        handleOpenCreateDebt('piutang');
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-emerald-50 hover:text-emerald-800 rounded-xl flex items-center gap-2 cursor-pointer"
+                    >
+                      <HandCoins className="w-4 h-4 text-emerald-600" />
+                      <span>Catat Piutang Baru</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsHeroMoreMenuOpen(false);
+                        handleOpenCreateAset('cash');
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-blue-50 hover:text-blue-800 rounded-xl flex items-center gap-2 cursor-pointer"
+                    >
+                      <PiggyBank className="w-4 h-4 text-blue-600" />
+                      <span>Tambah Tabungan Cash</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsHeroMoreMenuOpen(false);
+                        handleOpenCreateAset('aset');
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-amber-50 hover:text-amber-800 rounded-xl flex items-center gap-2 cursor-pointer"
+                    >
+                      <Coins className="w-4 h-4 text-amber-600" />
+                      <span>Tambah Emas / Aset</span>
+                    </button>
                   </div>
-
-                  <div className="relative flex-1 lg:w-56">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Cari transaksi / utang..."
-                      className="w-full pl-9 pr-3 py-2 text-xs bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white text-slate-900"
-                    />
-                  </div>
-
-                  <button
-                    onClick={() => exportTransactionsCSV(filteredTransactions)}
-                    title="Download pembukuan kas ke Excel (CSV)"
-                    className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
-                  >
-                    <Download className="w-3.5 h-3.5 text-slate-600" />
-                    <span className="hidden sm:inline">Ekspor CSV</span>
-                  </button>
-
-                  <button
-                    onClick={handleResetData}
-                    title="Kembalikan contoh data"
-                    className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 border border-transparent hover:border-slate-200 rounded-lg transition-colors cursor-pointer shrink-0"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </button>
-                </div>
-
+                )}
               </div>
             </div>
 
-            {/* Tabel Transaksi */}
-            <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-xs">
-              
-              <div className="px-5 py-3.5 bg-[#F4F7FA] border-b border-slate-200 flex items-center justify-between">
-                <h2 className="text-sm font-bold text-slate-800">
-                  Daftar Catatan Kas ({filteredTransactions.length} Transaksi)
-                </h2>
-                <div className="flex items-center gap-3 text-xs">
+            {/* Pengingat Singkat Doa Rezeki (Tanpa Mengubah Tata Letak) */}
+            <div className="border-t border-white/15 pt-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <BookOpen className="w-3.5 h-3.5 text-teal-200 shrink-0" />
+                <p className="text-xs text-teal-100/95 truncate">
+                  <span className="font-semibold text-white">Doa Rezeki:</span>{' '}
+                  {DOA_REZEKI_LIST[doaIndex].ringkas}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDoaModalOpen(true)}
+                className="text-xs font-semibold text-amber-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Baca Doa ›
+              </button>
+            </div>
+          </div>
+
+          {/* 3 Kartu Ringkasan Berwarna di Kanan / Bawah Hero */}
+          <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
+            
+            {/* 1. Uang Tunai (Petty Cash) */}
+            <div className="bg-gradient-to-br from-teal-50/95 via-white to-emerald-50/85 border border-teal-200/85 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-teal-600 text-white shadow-xs flex items-center justify-center shrink-0">
+                  <Banknote className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold text-teal-800 block">
+                    Uang Tunai (Dompet)
+                  </span>
+                  <div className={`text-lg font-extrabold tabular-nums truncate ${saldoPettyCash >= 0 ? 'text-slate-900' : 'text-rose-600'}`}>
+                    {displayRp(saldoPettyCash)}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('petty_cash')}
+                className="px-3 py-1.5 text-xs font-semibold text-teal-900 bg-teal-100/90 hover:bg-teal-200/80 rounded-xl transition-colors cursor-pointer shrink-0"
+              >
+                Lihat
+              </button>
+            </div>
+
+            {/* 2. Tabungan & Emas (Dengan Dropdown Rincian Cash vs Emas) */}
+            <div ref={savingsDropdownRef} className="relative bg-gradient-to-br from-sky-50/95 via-white to-indigo-50/85 border border-sky-200/85 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-blue-600 text-white shadow-xs flex items-center justify-center shrink-0">
+                  <PiggyBank className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
                   <button
-                    onClick={() => handleOpenCreateTx('pemasukan')}
-                    className="font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                    type="button"
+                    onClick={() => setIsSavingsDropdownOpen((prev) => !prev)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-800 hover:text-blue-950 cursor-pointer"
                   >
-                    + Pemasukan
+                    <span>Tabungan & Emas</span>
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isSavingsDropdownOpen ? 'rotate-180' : ''}`} />
                   </button>
-                  <span className="text-slate-300">·</span>
-                  <button
-                    onClick={() => handleOpenCreateTx('pengeluaran')}
-                    className="font-semibold text-rose-700 hover:text-rose-900 cursor-pointer"
-                  >
-                    + Pengeluaran
-                  </button>
+                  <div className="text-lg font-extrabold tabular-nums text-slate-900 truncate">
+                    {displayRp(totalAset)}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('aset')}
+                className="px-3 py-1.5 text-xs font-semibold text-blue-900 bg-blue-100/90 hover:bg-blue-200/80 rounded-xl transition-colors cursor-pointer shrink-0"
+              >
+                Kelola
+              </button>
+
+              {isSavingsDropdownOpen && (
+                <div className="absolute left-0 right-0 top-full mt-2 z-30 bg-white border border-sky-200 rounded-2xl shadow-xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-600 font-medium">Tabungan Cash ({cashSavingsItems.length} pos)</span>
+                    <span className="font-bold tabular-nums text-blue-700">{displayRp(totalTabunganCash)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-600 font-medium">Emas & Aset ({physicalAssetsItems.length} pos)</span>
+                    <span className="font-bold tabular-nums text-amber-700">{displayRp(totalAsetLogamMulia)}</span>
+                  </div>
+                  {goldValuationSummary.hasLiveGold && (
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                      <span className="text-slate-500">Perkiraan selisih jual emas</span>
+                      <span className={`font-bold tabular-nums ${goldValuationSummary.unrealizedPnL >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {goldValuationSummary.unrealizedPnL >= 0 ? '+' : ''}{goldValuationSummary.unrealizedPct.toFixed(1)}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 3. Utang & Piutang */}
+            <div className="bg-gradient-to-br from-amber-50/95 via-white to-orange-50/80 border border-amber-200/85 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-amber-500 text-white shadow-xs flex items-center justify-center shrink-0">
+                  <HandCoins className="w-5 h-5" />
+                </div>
+                <div className="grid grid-cols-2 gap-3 min-w-0 flex-1">
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-semibold text-amber-900/80 block">Utang Saya</span>
+                    <span className="text-sm font-extrabold tabular-nums text-rose-600 truncate block">
+                      {displayRp(totalSisaUtang)}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-semibold text-amber-900/80 block">Piutang</span>
+                    <span className="text-sm font-extrabold tabular-nums text-emerald-700 truncate block">
+                      {displayRp(totalSisaPiutang)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('utang_piutang')}
+                className="px-3 py-1.5 text-xs font-semibold text-amber-950 bg-amber-100/90 hover:bg-amber-200/80 rounded-xl transition-colors cursor-pointer shrink-0"
+              >
+                Atur
+              </button>
+            </div>
+
+          </div>
+        </section>
+
+        {/* VIEW 1: BERANDA / CATATAN BUKU KAS + GRAFIK LINGKARAN */}
+        {activeTab === 'kas' && (
+          <div className="space-y-5">
+
+            {/* Grafik Lingkaran Pemasukan & Pengeluaran (Rentang Waktu & Per Bulan) */}
+            <CashflowDonutChart
+              transactions={transactions}
+              hideBalances={hideBalances}
+              onFilterCategoryInHistory={(kategori, jenis, monthKey) => {
+                setFilterType(jenis);
+                setSelectedCategoryFilter(kategori);
+                if (monthKey) {
+                  setSelectedMonth(monthKey);
+                }
+                historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            />
+
+            {/* Filter Bar Sederhana Pakai Dropdown */}
+            <div ref={historySectionRef} className="scroll-mt-20 bg-gradient-to-br from-white via-[#FAFDFD] to-teal-50/40 border border-teal-200/60 rounded-2xl p-4 shadow-xs space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Riwayat Transaksi ({filteredTransactions.length})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {selectedCategoryFilter !== 'semua'
+                      ? `Menampilkan rincian kategori "${selectedCategoryFilter}" — klik nama kategori untuk melihat atau reset.`
+                      : 'Semua uang masuk, belanja rekening, dan mutasi tunai keluarga.'}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  {(filterType !== 'semua' || selectedMonth !== 'semua' || selectedCategoryFilter !== 'semua' || searchQuery.trim() !== '') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterType('semua');
+                        setSelectedMonth('semua');
+                        setSelectedCategoryFilter('semua');
+                        setSearchQuery('');
+                      }}
+                      className="px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Reset Filter</span>
+                    </button>
+                  )}
+
+                  {/* Dropdown Opsi Data (CSV / Reset) */}
+                  <div ref={kasActionsMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setIsKasActionsMenuOpen((prev) => !prev)}
+                      className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <MoreVertical className="w-3.5 h-3.5 text-slate-600" />
+                      <span>Opsi Data</span>
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                    </button>
+
+                    {isKasActionsMenuOpen && (
+                      <div className="absolute right-0 top-full mt-2 w-52 z-30 bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsKasActionsMenuOpen(false);
+                            exportTransactionsCSV(filteredTransactions);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-xl flex items-center gap-2 cursor-pointer"
+                        >
+                          <Download className="w-4 h-4 text-[#008C86]" />
+                          <span>Unduh Excel (CSV)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsKasActionsMenuOpen(false);
+                            handleResetData();
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-xl flex items-center gap-2 cursor-pointer"
+                        >
+                          <RotateCcw className="w-4 h-4 text-slate-500" />
+                          <span>Muat Contoh Data</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {/* Dropdown Jenis Transaksi */}
+                <div className="relative">
+                  <select
+                    aria-label="Filter jenis transaksi"
+                    value={filterType}
+                    onChange={(e) => setFilterType(e.target.value as typeof filterType)}
+                    className="w-full appearance-none bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl pl-3.5 pr-9 py-2.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#009B95]"
+                  >
+                    <option value="semua">Semua Catatan ({transactions.length})</option>
+                    <option value="pemasukan">
+                      Uang Masuk ({transactions.filter(t => t.jenis === 'pemasukan' && !isPettyCashTransfer(t)).length})
+                    </option>
+                    <option value="pengeluaran">
+                      Pengeluaran ({transactions.filter(t => t.jenis === 'pengeluaran' && !isPettyCashTransfer(t)).length})
+                    </option>
+                    <option value="petty_cash">
+                      Uang Tunai / Petty Cash ({allPettyCashTransactions.length})
+                    </option>
+                    <option value="tabungan">
+                      Setor ke Tabungan ({transactions.filter(t => t.jenis === 'pengeluaran' && t.masukKeAsetId).length})
+                    </option>
+                    <option value="utang">
+                      Bayar Utang ({transactions.filter(t => t.terkaitDebtTipe === 'utang').length})
+                    </option>
+                    <option value="piutang">
+                      Terima Piutang ({transactions.filter(t => t.terkaitDebtTipe === 'piutang').length})
+                    </option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
+
+                {/* Dropdown Kategori */}
+                <div className="relative">
+                  <Tag className="w-4 h-4 text-[#008C86] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                  <select
+                    aria-label="Filter kategori transaksi"
+                    value={selectedCategoryFilter}
+                    onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+                    className="w-full appearance-none bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl pl-9 pr-9 py-2.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#009B95]"
+                  >
+                    <option value="semua">Semua Kategori</option>
+                    {availableCategories.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
+
+                {/* Dropdown Periode Bulan */}
+                <div className="relative">
+                  <Calendar className="w-4 h-4 text-slate-500 pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                  <select
+                    aria-label="Filter bulan transaksi"
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(e.target.value)}
+                    className="w-full appearance-none bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl pl-9 pr-9 py-2.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#009B95]"
+                  >
+                    <option value="semua">Semua Bulan</option>
+                    {availableMonths.map(m => (
+                      <option key={m} value={m}>{getMonthNameIndo(m)}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
+
+                {/* Input Pencarian */}
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari nama atau kategori..."
+                    className="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#009B95] text-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Daftar Transaksi (Mobile Cards + Desktop Table) */}
+            <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-xs">
               {filteredTransactions.length === 0 ? (
-                <div className="py-16 text-center px-4">
+                <div className="py-14 text-center px-4">
                   <ReceiptText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                  <h3 className="text-base font-semibold text-slate-800">Belum ada transaksi pada daftar ini</h3>
-                  <p className="text-sm text-slate-600 mt-1 max-w-sm mx-auto">
-                    {searchQuery ? 'Coba ganti kata kunci pencarian Anda.' : 'Mulai catat transaksi uang masuk atau pengeluaran belanja.'}
+                  <h3 className="text-base font-bold text-slate-800">Belum ada catatan pada filter ini</h3>
+                  <p className="text-sm text-slate-500 mt-1 max-w-sm mx-auto">
+                    {searchQuery ? 'Coba ganti kata kunci pencarian Anda.' : 'Mulai catat uang masuk atau pengeluaran belanja Anda.'}
                   </p>
-                  <div className="flex items-center justify-center gap-2 mt-4">
+                  <div className="flex flex-wrap items-center justify-center gap-2 mt-4">
                     <button
                       onClick={() => handleOpenCreateTx('pemasukan')}
-                      className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[#009B95] hover:bg-[#00837E] rounded-xl transition-colors cursor-pointer"
                     >
-                      + Tambah Pemasukan
+                      + Uang Masuk
                     </button>
                     <button
                       onClick={() => handleOpenCreateTx('pengeluaran')}
-                      className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors cursor-pointer"
+                      className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-colors cursor-pointer"
                     >
-                      + Tambah Pengeluaran
+                      + Pengeluaran
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-[#E9EFF5] text-xs font-bold text-slate-700">
-                        <th className="py-3 px-4">Tanggal</th>
-                        <th className="py-3 px-4">Jenis</th>
-                        <th className="py-3 px-4">Kategori & Keterangan</th>
-                        <th className="py-3 px-4">Metode Kas</th>
-                        <th className="py-3 px-4 text-right">Nominal</th>
-                        <th className="py-3 px-4 text-center w-24">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200/70 text-sm">
-                      {filteredTransactions.map((tx) => {
-                        const isIncome = tx.jenis === 'pemasukan';
-                        const isTopUpPC = isPettyCashTopUp(tx);
-                        const isReturnPC = isPettyCashReturn(tx);
-                        const isTransferPC = isTopUpPC || isReturnPC;
-                        const isPettyCashTx = tx.metodeKas === METODE_PETTY_CASH;
-                        const goesToSavings = tx.jenis === 'pengeluaran' && tx.masukKeAsetId;
-                        const isFromDebt = !!tx.terkaitDebtId;
+                <>
+                  {/* Tampilan Mobile: List Kartu Mutasi (ala BRImo / BYOND) */}
+                  <div className="md:hidden divide-y divide-slate-200/80">
+                    {filteredTransactions.map((tx) => {
+                      const isIncome = tx.jenis === 'pemasukan';
+                      const isTopUpPC = isPettyCashTopUp(tx);
+                      const isReturnPC = isPettyCashReturn(tx);
+                      const isTransferPC = isTopUpPC || isReturnPC;
+                      const isPettyCashTx = tx.metodeKas === METODE_PETTY_CASH;
+                      const goesToSavings = tx.jenis === 'pengeluaran' && tx.masukKeAsetId;
+                      const isFromDebt = !!tx.terkaitDebtId;
 
-                        return (
-                          <tr key={tx.id} className="even:bg-[#F7F9FC] hover:bg-emerald-50/50 transition-colors">
-                            
-                            {/* Tanggal */}
-                            <td className="py-3.5 px-4 font-mono text-xs font-medium text-slate-700 whitespace-nowrap">
-                              {tx.tanggal}
-                            </td>
-
-                            {/* Jenis */}
-                            <td className="py-3.5 px-4 whitespace-nowrap">
+                      return (
+                        <div
+                          key={tx.id}
+                          className="p-4 flex items-start justify-between gap-3 odd:bg-white even:bg-[#F5F9FB]"
+                        >
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            <div
+                              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                                isTransferPC
+                                  ? 'bg-teal-100/80 text-[#008C86]'
+                                  : isIncome
+                                  ? 'bg-emerald-100/80 text-emerald-700'
+                                  : 'bg-rose-100/80 text-rose-600'
+                              }`}
+                            >
                               {isTransferPC ? (
-                                <span className="inline-flex items-center gap-1.5 font-semibold text-xs text-teal-800">
-                                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                                  <span>{isTopUpPC ? 'Isi Petty Cash' : 'Setor ke Bank'}</span>
-                                </span>
+                                <ArrowRightLeft className="w-4 h-4" />
+                              ) : isIncome ? (
+                                <ArrowUpRight className="w-4 h-4" />
                               ) : (
-                                <span className={`inline-flex items-center gap-1.5 font-semibold text-xs ${
-                                  isIncome ? 'text-emerald-700' : 'text-rose-700'
-                                }`}>
-                                  {isIncome ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
-                                  <span>{isIncome ? 'Pemasukan' : 'Pengeluaran'}</span>
-                                </span>
+                                <ArrowDownRight className="w-4 h-4" />
                               )}
-                            </td>
+                            </div>
 
-                            {/* Kategori & Keterangan (Bersih Tanpa Pill Bertumpuk) */}
-                            <td className="py-3.5 px-4">
-                              <div className="font-semibold text-slate-900 leading-snug">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[15px] font-bold text-slate-900 leading-snug">
                                 {tx.keterangan || tx.kategori}
                               </div>
-                              
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-slate-600">
-                                <span>{tx.kategori}</span>
-
-                                {isTransferPC && (
-                                  <>
-                                    <span className="text-slate-300" aria-hidden="true">·</span>
-                                    <span className="text-teal-800 font-medium">
-                                      {isTopUpPC ? `${tx.metodeKas} → Petty Cash` : `Petty Cash → ${tx.metodeKas}`}
+                              <div className="text-[13px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <span className="font-medium text-slate-700">{formatDateShort(tx.tanggal)}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{isPettyCashTx ? 'Uang Tunai' : tx.metodeKas || 'Rekening'}</span>
+                                <span aria-hidden="true">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedCategoryFilter((prev) =>
+                                      prev === (tx.kategori || 'Lain-lain') ? 'semua' : tx.kategori || 'Lain-lain'
+                                    )
+                                  }
+                                  className="truncate font-semibold text-[#008C86] hover:underline cursor-pointer"
+                                >
+                                  {tx.kategori}
+                                </button>
+                              </div>
+                              {(goesToSavings || isFromDebt || isTransferPC) && (
+                                <div className="text-[13px] font-medium mt-1">
+                                  {isTransferPC && (
+                                    <span className="text-[#008C86]">
+                                      {isTopUpPC ? `${tx.metodeKas} → Tunai` : `Tunai → ${tx.metodeKas}`}
                                     </span>
-                                  </>
-                                )}
-
-                                {goesToSavings && (
-                                  <>
-                                    <span className="text-slate-300" aria-hidden="true">·</span>
-                                    <span className="text-indigo-700 font-medium">
+                                  )}
+                                  {goesToSavings && (
+                                    <span className="text-blue-700">
                                       Masuk ke {tx.masukKeAsetNama || 'Tabungan'}
                                     </span>
-                                  </>
-                                )}
-
-                                {isFromDebt && (
-                                  <>
-                                    <span className="text-slate-300" aria-hidden="true">·</span>
-                                    <span className={`font-medium ${tx.terkaitDebtTipe === 'utang' ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                  )}
+                                  {isFromDebt && (
+                                    <span className={tx.terkaitDebtTipe === 'utang' ? 'text-rose-600' : 'text-emerald-700'}>
                                       {tx.terkaitDebtTipe === 'utang' ? `Bayar Utang: ${tx.terkaitDebtPihak}` : `Terima Piutang: ${tx.terkaitDebtPihak}`}
                                     </span>
-                                  </>
-                                )}
-
-                                {tx.kategori?.includes('Penjualan Aset') && (
-                                  <>
-                                    <span className="text-slate-300" aria-hidden="true">·</span>
-                                    <span className="text-amber-800 font-medium">Hasil Jual Aset</span>
-                                  </>
-                                )}
-                              </div>
-                            </td>
-
-                            {/* Metode Kas */}
-                            <td className="py-3.5 px-4 whitespace-nowrap text-xs font-medium text-slate-700">
-                              {isPettyCashTx ? (
-                                <span className="inline-flex items-center gap-1.5 text-teal-800 font-semibold">
-                                  <Banknote className="w-3.5 h-3.5 text-teal-700" />
-                                  <span>Petty Cash</span>
-                                </span>
-                              ) : (
-                                tx.metodeKas || 'Bank Transfer'
+                                  )}
+                                </div>
                               )}
-                            </td>
+                            </div>
+                          </div>
 
-                            {/* Nominal */}
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-bold text-sm whitespace-nowrap">
-                              {isTransferPC ? (
-                                <span className="text-teal-800">
-                                  {formatRupiah(tx.nominal)}
-                                </span>
-                              ) : (
-                                <span className={isIncome ? 'text-emerald-700' : 'text-rose-700'}>
-                                  {isIncome ? '+' : '-'}{formatRupiah(tx.nominal)}
-                                </span>
-                              )}
-                            </td>
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <span
+                              className={`text-[15px] font-extrabold tabular-nums whitespace-nowrap ${
+                                isTransferPC
+                                  ? 'text-[#008C86]'
+                                  : isIncome
+                                  ? 'text-emerald-700'
+                                  : 'text-rose-600'
+                              }`}
+                            >
+                              {hideBalances
+                                ? 'Rp ••••••'
+                                : isTransferPC
+                                ? formatRupiah(tx.nominal)
+                                : `${isIncome ? '+' : '-'}${formatRupiah(tx.nominal)}`}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                onClick={() => handleOpenEditTx(tx)}
+                                title="Ubah"
+                                className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded-lg cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setDeletingTxId(tx.id)}
+                                title="Hapus"
+                                className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-                            {/* Aksi CRUD */}
-                            <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                              <div className="flex items-center justify-center gap-1">
-                                <button
-                                  onClick={() => handleOpenEditTx(tx)}
-                                  title="Ubah transaksi (Edit)"
-                                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded-md transition-colors cursor-pointer"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
+                  {/* Tampilan Desktop: Tabel Rapi dengan Zebra Row & Font Nyaman Dibaca */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b-2 border-teal-200/80 bg-gradient-to-r from-[#EBF7F6] to-[#EFF5FA] text-[13px] font-bold text-slate-700">
+                          <th className="py-3.5 px-5">Tanggal</th>
+                          <th className="py-3.5 px-4">Jenis</th>
+                          <th className="py-3.5 px-4">Keterangan & Kategori</th>
+                          <th className="py-3.5 px-4">Sumber Dana</th>
+                          <th className="py-3.5 px-4 text-right">Nominal</th>
+                          <th className="py-3.5 px-5 text-center w-24">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 text-sm">
+                        {filteredTransactions.map((tx) => {
+                          const isIncome = tx.jenis === 'pemasukan';
+                          const isTopUpPC = isPettyCashTopUp(tx);
+                          const isReturnPC = isPettyCashReturn(tx);
+                          const isTransferPC = isTopUpPC || isReturnPC;
+                          const isPettyCashTx = tx.metodeKas === METODE_PETTY_CASH;
+                          const goesToSavings = tx.jenis === 'pengeluaran' && tx.masukKeAsetId;
+                          const isFromDebt = !!tx.terkaitDebtId;
 
-                                <button
-                                  onClick={() => setDeletingTxId(tx.id)}
-                                  title="Hapus transaksi (Delete)"
-                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-100/70 rounded-md transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
+                          return (
+                            <tr key={tx.id} className="odd:bg-white even:bg-[#F5F9FB] hover:bg-teal-50/75 transition-colors">
+                              <td className="py-4 px-5 text-sm font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                                {formatDateIndo(tx.tanggal)}
+                              </td>
 
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              <td className="py-4 px-4 whitespace-nowrap">
+                                {isTransferPC ? (
+                                  <span className="inline-flex items-center gap-1.5 font-bold text-sm text-[#008C86]">
+                                    <ArrowRightLeft className="w-4 h-4 shrink-0" />
+                                    <span>{isTopUpPC ? 'Isi Tunai' : 'Setor ke Bank'}</span>
+                                  </span>
+                                ) : (
+                                  <span className={`inline-flex items-center gap-1.5 font-bold text-sm ${
+                                    isIncome ? 'text-emerald-700' : 'text-rose-600'
+                                  }`}>
+                                    {isIncome ? <ArrowUpRight className="w-4 h-4 shrink-0" /> : <ArrowDownRight className="w-4 h-4 shrink-0" />}
+                                    <span>{isIncome ? 'Uang Masuk' : 'Pengeluaran'}</span>
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-4 px-4">
+                                <div className="text-[15px] font-bold text-slate-900 leading-snug">
+                                  {tx.keterangan || tx.kategori}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[13px] text-slate-600">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedCategoryFilter((prev) =>
+                                        prev === (tx.kategori || 'Lain-lain') ? 'semua' : tx.kategori || 'Lain-lain'
+                                      )
+                                    }
+                                    className="font-semibold text-[#008C86] hover:underline cursor-pointer"
+                                  >
+                                    {tx.kategori}
+                                  </button>
+
+                                  {isTransferPC && (
+                                    <>
+                                      <span className="text-slate-300" aria-hidden="true">·</span>
+                                      <span className="text-[#008C86] font-medium">
+                                        {isTopUpPC ? `${tx.metodeKas} → Uang Tunai` : `Uang Tunai → ${tx.metodeKas}`}
+                                      </span>
+                                    </>
+                                  )}
+
+                                  {goesToSavings && (
+                                    <>
+                                      <span className="text-slate-300" aria-hidden="true">·</span>
+                                      <span className="text-blue-700 font-medium">
+                                        Masuk ke {tx.masukKeAsetNama || 'Tabungan'}
+                                      </span>
+                                    </>
+                                  )}
+
+                                  {isFromDebt && (
+                                    <>
+                                      <span className="text-slate-300" aria-hidden="true">·</span>
+                                      <span className={`font-medium ${tx.terkaitDebtTipe === 'utang' ? 'text-rose-600' : 'text-emerald-700'}`}>
+                                        {tx.terkaitDebtTipe === 'utang' ? `Bayar Utang: ${tx.terkaitDebtPihak}` : `Terima Piutang: ${tx.terkaitDebtPihak}`}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+
+                              <td className="py-4 px-4 whitespace-nowrap text-sm font-medium text-slate-700">
+                                {isPettyCashTx ? (
+                                  <span className="inline-flex items-center gap-1.5 text-[#008C86] font-semibold">
+                                    <Banknote className="w-4 h-4 shrink-0" />
+                                    <span>Uang Tunai</span>
+                                  </span>
+                                ) : (
+                                  tx.metodeKas || 'Bank Transfer'
+                                )}
+                              </td>
+
+                              <td className="py-4 px-4 text-right tabular-nums font-extrabold text-[15px] whitespace-nowrap">
+                                {hideBalances ? (
+                                  <span className="text-slate-500">Rp ••••••</span>
+                                ) : isTransferPC ? (
+                                  <span className="text-[#008C86]">{formatRupiah(tx.nominal)}</span>
+                                ) : (
+                                  <span className={isIncome ? 'text-emerald-700' : 'text-rose-600'}>
+                                    {isIncome ? '+' : '-'}{formatRupiah(tx.nominal)}
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-4 px-5 text-center whitespace-nowrap">
+                                <div className="flex items-center justify-center gap-1">
+                                  <button
+                                    onClick={() => handleOpenEditTx(tx)}
+                                    title="Ubah catatan"
+                                    className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Edit2 className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    onClick={() => setDeletingTxId(tx.id)}
+                                    title="Hapus catatan"
+                                    className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
-
             </div>
 
           </div>
         )}
 
-        {/* VIEW 1B: PETTY CASH (CASH DI TANGAN & RINCIAN BELANJA TUNAI) */}
+        {/* VIEW 2: UANG TUNAI / PETTY CASH */}
         {activeTab === 'petty_cash' && (
-          <div className="space-y-4">
+          <div className="space-y-5">
 
-            {/* Summary Dompet Petty Cash */}
-            <div className="rounded-2xl overflow-hidden border border-teal-900/20 shadow-xs bg-white">
-              <div className="bg-[#0E2B2B] text-white p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            {/* Banner Ringkasan Uang Tunai */}
+            <div className="rounded-3xl overflow-hidden border border-teal-900/15 shadow-xs bg-white">
+              <div className="bg-gradient-to-br from-[#0A4D4A] to-[#008C86] text-white p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
-                  <span className="text-xs font-semibold text-teal-200 block">
-                    Saldo Petty Cash (Cash di Tangan)
+                  <span className="text-xs font-semibold text-teal-100 block">
+                    Uang Tunai di Dompet (Petty Cash)
                   </span>
-                  <div className={`text-3xl font-bold font-mono tabular-nums tracking-tight mt-1 ${
-                    pettyCashMetrics.saldoPettyCash >= 0 ? 'text-white' : 'text-rose-300'
+                  <div className={`font-display text-3xl font-extrabold tabular-nums tracking-tight mt-1 ${
+                    pettyCashMetrics.saldoPettyCash >= 0 ? 'text-white' : 'text-rose-200'
                   }`}>
-                    {formatRupiah(pettyCashMetrics.saldoPettyCash)}
+                    {displayRp(pettyCashMetrics.saldoPettyCash)}
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-teal-100/80 mt-2">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-teal-100 mt-2">
                     <span>
-                      Total Tarik Tunai: <strong className="font-mono tabular-nums text-teal-300">+{formatRupiah(pettyCashMetrics.totalTopUpPettyCash)}</strong>
+                      Tarik Tunai: <strong className="tabular-nums text-white">+{displayRp(pettyCashMetrics.totalTopUpPettyCash)}</strong>
                     </span>
-                    <span className="text-teal-700" aria-hidden="true">·</span>
+                    <span className="text-teal-200/50" aria-hidden="true">·</span>
                     <span>
-                      Total Belanja Tunai: <strong className="font-mono tabular-nums text-rose-300">-{formatRupiah(pettyCashMetrics.totalBelanjaPettyCash)}</strong>
+                      Belanja Tunai: <strong className="tabular-nums text-rose-200">-{displayRp(pettyCashMetrics.totalBelanjaPettyCash)}</strong>
                     </span>
                     {pettyCashMetrics.totalSetorPettyCash > 0 && (
                       <>
-                        <span className="text-teal-700" aria-hidden="true">·</span>
+                        <span className="text-teal-200/50" aria-hidden="true">·</span>
                         <span>
-                          Setor Balik ke Bank: <strong className="font-mono tabular-nums text-white">{formatRupiah(pettyCashMetrics.totalSetorPettyCash)}</strong>
+                          Setor ke Bank: <strong className="tabular-nums text-white">{displayRp(pettyCashMetrics.totalSetorPettyCash)}</strong>
                         </span>
                       </>
                     )}
@@ -1923,557 +2218,626 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     onClick={() => handleOpenPettyCashTransfer('isi')}
-                    className="px-4 py-2 text-xs font-semibold text-teal-950 bg-teal-300 hover:bg-teal-200 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                    className="px-4 py-2.5 text-xs font-bold text-[#0A4D4A] bg-white hover:bg-teal-50 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Banknote className="w-4 h-4" />
-                    <span>+ Isi Petty Cash</span>
+                    <span>+ Isi Tunai</span>
                   </button>
 
                   <button
                     onClick={() => handleOpenCreateTx('pengeluaran', undefined, METODE_PETTY_CASH)}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                    className="px-4 py-2.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <ArrowDownRight className="w-4 h-4" />
-                    <span>- Catat Belanja Tunai</span>
+                    <span>Catat Belanja Tunai</span>
                   </button>
 
                   <button
                     onClick={() => handleOpenPettyCashTransfer('setor')}
-                    className="px-3.5 py-2 text-xs font-semibold text-teal-100 bg-white/10 hover:bg-white/20 border border-white/15 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
-                    title="Kembalikan sisa uang tunai ke rekening bank"
+                    className="px-3.5 py-2.5 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5" />
                     <span>Setor ke Bank</span>
                   </button>
-
-                  <button
-                    onClick={() => exportPettyCashCSV(filteredPettyCashTransactions)}
-                    className="px-3.5 py-2 text-xs font-semibold text-teal-100 bg-white/10 hover:bg-white/20 border border-white/15 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Ekspor CSV</span>
-                  </button>
                 </div>
               </div>
 
-              {/* Ringkasan Pengeluaran Petty Cash per Kategori */}
+              {/* Pemakaian Cash per Kategori (Bisa Diklik untuk Rincian Detail) */}
               {pettyCashCategoryBreakdown.length > 0 && (
-                <div className="p-5 space-y-3 bg-[#F8FBFA]">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-800">
-                      Rincian Pemakaian Cash per Kategori
-                    </span>
-                    <span className="font-mono tabular-nums text-slate-600">
-                      Total terpakai: <strong className="text-slate-900">{formatRupiah(pettyCashMetrics.totalBelanjaPettyCash)}</strong>
+                <div className="p-5 space-y-3 bg-[#F6FBF9]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="font-bold text-slate-800 block">
+                        Uang Tunai Dipakai Untuk Apa Saja
+                      </span>
+                      <span className="text-slate-500">
+                        Klik salah satu kategori untuk melihat rincian belanjanya
+                      </span>
+                    </div>
+                    <span className="tabular-nums text-slate-600">
+                      Total: <strong className="text-slate-900">{displayRp(pettyCashMetrics.totalBelanjaPettyCash)}</strong>
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {pettyCashCategoryBreakdown.slice(0, 8).map((item) => (
-                      <div key={item.kategori} className="p-3 rounded-lg bg-white border border-slate-200/90 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-slate-800 truncate">{item.kategori}</span>
-                          <span className="font-mono tabular-nums text-slate-600 shrink-0">{item.persen.toFixed(0)}%</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-teal-600 rounded-full"
-                            style={{ width: `${Math.min(item.persen, 100)}%` }}
-                          />
-                        </div>
-                        <div className="text-sm font-mono tabular-nums font-bold text-rose-700">
-                          {formatRupiah(item.total)}
-                        </div>
-                      </div>
-                    ))}
+                    {pettyCashCategoryBreakdown.slice(0, 8).map((item, idx) => {
+                      const themes = [
+                        {
+                          card: 'bg-gradient-to-br from-teal-50 via-white to-emerald-50/90 border-teal-200/90',
+                          barTrack: 'bg-teal-100',
+                          barFill: 'bg-[#009B95]',
+                          ring: 'ring-2 ring-[#009B95] border-teal-400',
+                        },
+                        {
+                          card: 'bg-gradient-to-br from-sky-50 via-white to-indigo-50/90 border-sky-200/90',
+                          barTrack: 'bg-sky-100',
+                          barFill: 'bg-sky-600',
+                          ring: 'ring-2 ring-sky-500 border-sky-400',
+                        },
+                        {
+                          card: 'bg-gradient-to-br from-amber-50 via-white to-orange-50/90 border-amber-200/90',
+                          barTrack: 'bg-amber-100',
+                          barFill: 'bg-amber-500',
+                          ring: 'ring-2 ring-amber-500 border-amber-400',
+                        },
+                        {
+                          card: 'bg-gradient-to-br from-rose-50 via-white to-pink-50/90 border-rose-200/90',
+                          barTrack: 'bg-rose-100',
+                          barFill: 'bg-rose-500',
+                          ring: 'ring-2 ring-rose-500 border-rose-400',
+                        },
+                        {
+                          card: 'bg-gradient-to-br from-violet-50 via-white to-purple-50/90 border-violet-200/90',
+                          barTrack: 'bg-violet-100',
+                          barFill: 'bg-violet-600',
+                          ring: 'ring-2 ring-violet-500 border-violet-400',
+                        },
+                        {
+                          card: 'bg-gradient-to-br from-emerald-50 via-white to-lime-50/90 border-emerald-200/90',
+                          barTrack: 'bg-emerald-100',
+                          barFill: 'bg-emerald-600',
+                          ring: 'ring-2 ring-emerald-500 border-emerald-400',
+                        },
+                      ];
+                      const theme = themes[idx % themes.length];
+                      const isSelected = selectedPettyCashCategory === item.kategori;
+
+                      return (
+                        <button
+                          key={item.kategori}
+                          type="button"
+                          onClick={() =>
+                            setSelectedPettyCashCategory((prev) =>
+                              prev === item.kategori ? null : item.kategori
+                            )
+                          }
+                          className={`text-left p-3.5 rounded-xl border transition-all space-y-1.5 cursor-pointer hover:shadow-xs ${theme.card} ${
+                            isSelected ? theme.ring : ''
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-slate-900 truncate">{item.kategori}</span>
+                            <span className="tabular-nums font-semibold text-slate-600 shrink-0">
+                              {item.persen.toFixed(0)}%
+                            </span>
+                          </div>
+                          <div className={`w-full h-1.5 rounded-full overflow-hidden ${theme.barTrack}`}>
+                            <div
+                              className={`h-full rounded-full ${theme.barFill}`}
+                              style={{ width: `${Math.min(item.persen, 100)}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <span className="text-sm tabular-nums font-extrabold text-rose-600">
+                              {displayRp(item.total)}
+                            </span>
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              {item.items.length} item {isSelected ? '▾' : '›'}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
+
+                  {activePettyCashCategoryDetail && (
+                    <div className="bg-white border border-teal-200/90 rounded-2xl overflow-hidden shadow-xs">
+                      <div className="px-4 py-3 bg-gradient-to-r from-teal-50 to-emerald-50/70 border-b border-teal-100 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-xs font-bold text-slate-900 block">
+                            Rincian Belanja Tunai: {activePettyCashCategoryDetail.kategori}
+                          </span>
+                          <span className="text-xs text-slate-600">
+                            {activePettyCashCategoryDetail.items.length} catatan · Total{' '}
+                            <strong className="tabular-nums text-rose-600">
+                              {displayRp(activePettyCashCategoryDetail.total)}
+                            </strong>
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPettyCashCategory(null)}
+                          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white rounded-lg cursor-pointer"
+                          title="Tutup rincian"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                        {activePettyCashCategoryDetail.items.map((tx) => (
+                          <div
+                            key={tx.id}
+                            className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-teal-50/30"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                                {tx.keterangan || tx.kategori}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {formatDateShort(tx.tanggal)} · Uang Tunai
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-xs sm:text-sm font-bold tabular-nums text-rose-600">
+                                {hideBalances ? 'Rp ••••••' : `-${formatRupiah(tx.nominal)}`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditTx(tx)}
+                                title="Ubah"
+                                className="p-1 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Filter Bar Petty Cash */}
-            <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 overflow-x-auto border border-slate-200/70">
-                <button
-                  onClick={() => setPettyCashFilter('semua')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    pettyCashFilter === 'semua'
-                      ? 'bg-[#0E2B2B] text-white shadow-xs font-semibold'
-                      : 'text-slate-700 hover:text-slate-950'
-                  }`}
+            {/* Filter Dropdown Petty Cash */}
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <div className="relative">
+                <select
+                  aria-label="Filter jenis mutasi uang tunai"
+                  value={pettyCashFilter}
+                  onChange={(e) => setPettyCashFilter(e.target.value as typeof pettyCashFilter)}
+                  className="w-full appearance-none bg-[#F2F6F9] border border-slate-200 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl pl-3.5 pr-9 py-2.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#009B95]"
                 >
-                  Semua ({pettyCashPeriodDataset.length})
-                </button>
-
-                <button
-                  onClick={() => setPettyCashFilter('belanja')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    pettyCashFilter === 'belanja'
-                      ? 'bg-rose-700 text-white shadow-xs font-semibold'
-                      : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Belanja Tunai ({pettyCashPeriodDataset.filter(t => !isPettyCashTransfer(t) && t.jenis === 'pengeluaran').length})
-                </button>
-
-                <button
-                  onClick={() => setPettyCashFilter('isi')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    pettyCashFilter === 'isi'
-                      ? 'bg-teal-800 text-white shadow-xs font-semibold'
-                      : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Tarik Tunai / Masuk ({pettyCashPeriodDataset.filter(t => isPettyCashTopUp(t) || (!isPettyCashTransfer(t) && t.jenis === 'pemasukan')).length})
-                </button>
-
-                <button
-                  onClick={() => setPettyCashFilter('setor')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    pettyCashFilter === 'setor'
-                      ? 'bg-slate-800 text-white shadow-xs font-semibold'
-                      : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Setor ke Bank ({pettyCashPeriodDataset.filter(isPettyCashReturn).length})
-                </button>
+                  <option value="semua">Semua Mutasi ({pettyCashPeriodDataset.length})</option>
+                  <option value="belanja">Belanja Tunai ({pettyCashPeriodDataset.filter(t => !isPettyCashTransfer(t) && t.jenis === 'pengeluaran').length})</option>
+                  <option value="isi">Tarik Tunai / Masuk ({pettyCashPeriodDataset.filter(t => isPettyCashTopUp(t) || (!isPettyCashTransfer(t) && t.jenis === 'pemasukan')).length})</option>
+                  <option value="setor">Setor ke Bank ({pettyCashPeriodDataset.filter(isPettyCashReturn).length})</option>
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
               </div>
 
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <div className="flex items-center gap-1.5 text-xs text-slate-600 bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 shrink-0">
-                  <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                  <select
-                    value={pettyCashMonth}
-                    onChange={(e) => setPettyCashMonth(e.target.value)}
-                    className="bg-transparent text-slate-900 font-semibold text-xs focus:outline-none cursor-pointer"
-                  >
-                    <option value="semua">Semua Periode</option>
-                    {availableMonths.map(m => (
-                      <option key={m} value={m}>{getMonthNameIndo(m)}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="relative flex-1 sm:w-56">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={pettyCashSearchQuery}
-                    onChange={(e) => setPettyCashSearchQuery(e.target.value)}
-                    placeholder="Cari rincian belanja tunai..."
-                    className="w-full pl-9 pr-3 py-2 text-xs bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 focus:bg-white text-slate-900"
-                  />
-                </div>
+              <div className="relative">
+                <Calendar className="w-4 h-4 text-slate-500 pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                <select
+                  aria-label="Filter bulan uang tunai"
+                  value={pettyCashMonth}
+                  onChange={(e) => setPettyCashMonth(e.target.value)}
+                  className="w-full appearance-none bg-[#F2F6F9] border border-slate-200 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl pl-9 pr-9 py-2.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#009B95]"
+                >
+                  <option value="semua">Semua Bulan</option>
+                  {availableMonths.map(m => (
+                    <option key={m} value={m}>{getMonthNameIndo(m)}</option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
               </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={pettyCashSearchQuery}
+                  onChange={(e) => setPettyCashSearchQuery(e.target.value)}
+                  placeholder="Cari belanja tunai..."
+                  className="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm bg-[#F2F6F9] border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#009B95] focus:bg-white text-slate-900"
+                />
+              </div>
+
+              <button
+                onClick={() => exportPettyCashCSV(filteredPettyCashTransactions)}
+                className="px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-[#F2F6F9] hover:bg-slate-200/70 border border-slate-200 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-4 h-4 text-[#008C86]" />
+                <span>Unduh Excel (CSV)</span>
+              </button>
             </div>
 
-            {/* Tabel Rincian Petty Cash */}
-            <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-xs">
-              <div className="px-5 py-3.5 bg-[#EFF6F5] border-b border-teal-200/70 flex items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-teal-950">
-                  Buku Detail Petty Cash ({filteredPettyCashTransactions.length} Catatan)
+            {/* Daftar Mutasi Petty Cash (Mobile Cards + Desktop Table) */}
+            <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-xs">
+              <div className="px-5 py-3.5 bg-[#F4FAF9] border-b border-teal-100 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-slate-900">
+                  Catatan Uang Tunai ({filteredPettyCashTransactions.length})
                 </h2>
-                <div className="flex items-center gap-3 text-xs">
-                  <button
-                    onClick={() => handleOpenPettyCashTransfer('isi')}
-                    className="font-semibold text-teal-800 hover:text-teal-950 cursor-pointer whitespace-nowrap"
-                  >
-                    + Tarik Tunai
-                  </button>
-                  <span className="text-slate-300">·</span>
-                  <button
-                    onClick={() => handleOpenCreateTx('pengeluaran', undefined, METODE_PETTY_CASH)}
-                    className="font-semibold text-rose-700 hover:text-rose-900 cursor-pointer whitespace-nowrap"
-                  >
-                    - Belanja Tunai
-                  </button>
-                </div>
+                <button
+                  onClick={() => handleOpenCreateTx('pengeluaran', undefined, METODE_PETTY_CASH)}
+                  className="text-xs font-bold text-rose-600 hover:text-rose-800 cursor-pointer"
+                >
+                  + Belanja Tunai
+                </button>
               </div>
 
               {filteredPettyCashTransactions.length === 0 ? (
-                <div className="py-16 text-center px-4">
+                <div className="py-14 text-center px-4">
                   <Banknote className="w-10 h-10 text-teal-400 mx-auto mb-2" />
-                  <h3 className="text-base font-semibold text-slate-800">Belum ada catatan Petty Cash</h3>
-                  <p className="text-sm text-slate-600 mt-1 max-w-md mx-auto">
-                    Mulai dengan menarik tunai dari kas rekening (misal Rp 500.000 per minggu), lalu catat detail belanja uang cash Anda setiap hari.
+                  <h3 className="text-base font-bold text-slate-800">Belum ada catatan uang tunai</h3>
+                  <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+                    Tarik tunai dari rekening (misal Rp 500rb/minggu), lalu catat detail belanja harian Anda di sini.
                   </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2 mt-4">
-                    <button
-                      onClick={() => handleOpenPettyCashTransfer('isi')}
-                      className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors cursor-pointer"
-                    >
-                      + Isi Petty Cash (Rp 500rb)
-                    </button>
-                    <button
-                      onClick={() => handleOpenCreateTx('pengeluaran', undefined, METODE_PETTY_CASH)}
-                      className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors cursor-pointer"
-                    >
-                      - Catat Belanja Tunai
-                    </button>
-                  </div>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-[#E9EFF5] text-xs font-bold text-slate-700">
-                        <th className="py-3 px-4">Tanggal</th>
-                        <th className="py-3 px-4">Tipe Mutasi</th>
-                        <th className="py-3 px-4">Detail Belanja & Keterangan</th>
-                        <th className="py-3 px-4">Sumber / Tujuan</th>
-                        <th className="py-3 px-4 text-right">Nominal</th>
-                        <th className="py-3 px-4 text-center w-24">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200/70 text-sm">
-                      {filteredPettyCashTransactions.map((tx) => {
-                        const isTopUp = isPettyCashTopUp(tx);
-                        const isReturn = isPettyCashReturn(tx);
-                        const isInflowToPettyCash = isTopUp || (!isReturn && tx.jenis === 'pemasukan');
+                <>
+                  {/* Mobile Cards (Disamakan Ukuran & Jenis Huruf dengan Buku Kas) */}
+                  <div className="md:hidden divide-y divide-slate-200/80">
+                    {filteredPettyCashTransactions.map((tx) => {
+                      const isTopUp = isPettyCashTopUp(tx);
+                      const isReturn = isPettyCashReturn(tx);
+                      const isInflowToPettyCash = isTopUp || (!isReturn && tx.jenis === 'pemasukan');
 
-                        return (
-                          <tr key={tx.id} className="even:bg-[#F7F9FC] hover:bg-teal-50/40 transition-colors">
-                            <td className="py-3.5 px-4 font-mono text-xs font-medium text-slate-700 whitespace-nowrap">
-                              {tx.tanggal}
-                            </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
+                      return (
+                        <div key={tx.id} className="p-4 flex items-start justify-between gap-3 odd:bg-white even:bg-[#F5F9FB]">
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                              isInflowToPettyCash ? 'bg-teal-100/80 text-[#008C86]' : 'bg-rose-100/80 text-rose-600'
+                            }`}>
                               {isTopUp ? (
-                                <span className="inline-flex items-center gap-1.5 font-semibold text-xs text-teal-800">
-                                  <ArrowUpRight className="w-3.5 h-3.5" />
-                                  <span>Isi Petty Cash</span>
-                                </span>
+                                <ArrowUpRight className="w-4 h-4" />
                               ) : isReturn ? (
-                                <span className="inline-flex items-center gap-1.5 font-semibold text-xs text-slate-700">
-                                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                                  <span>Setor ke Bank</span>
-                                </span>
-                              ) : tx.jenis === 'pemasukan' ? (
-                                <span className="inline-flex items-center gap-1.5 font-semibold text-xs text-emerald-700">
-                                  <ArrowUpRight className="w-3.5 h-3.5" />
-                                  <span>Pemasukan Tunai</span>
-                                </span>
+                                <ArrowRightLeft className="w-4 h-4" />
                               ) : (
-                                <span className="inline-flex items-center gap-1.5 font-semibold text-xs text-rose-700">
-                                  <ArrowDownRight className="w-3.5 h-3.5" />
-                                  <span>Belanja Tunai</span>
-                                </span>
+                                <ArrowDownRight className="w-4 h-4" />
                               )}
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <div className="font-semibold text-slate-900">
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[15px] font-bold text-slate-900 leading-snug">
                                 {tx.keterangan || tx.kategori}
                               </div>
-                              <div className="text-xs text-slate-600 mt-0.5">
-                                {tx.kategori}
+                              <div className="text-[13px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                                <span className="font-medium text-slate-700">{formatDateShort(tx.tanggal)}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-semibold text-[#008C86]">{tx.kategori}</span>
                               </div>
-                            </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap text-slate-700 text-xs font-medium">
-                              {isTopUp
-                                ? `Dari ${tx.metodeKas}`
-                                : isReturn
-                                ? `Ke ${tx.metodeKas}`
-                                : 'Dompet Petty Cash'}
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-bold text-sm whitespace-nowrap">
-                              <span className={isInflowToPettyCash ? 'text-teal-800' : 'text-rose-700'}>
-                                {isInflowToPettyCash ? '+' : '-'}{formatRupiah(tx.nominal)}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                              <div className="flex items-center justify-center gap-1">
-                                <button
-                                  onClick={() => handleOpenEditTx(tx)}
-                                  title="Ubah catatan"
-                                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded-md transition-colors cursor-pointer"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  onClick={() => setDeletingTxId(tx.id)}
-                                  title="Hapus catatan"
-                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-100/70 rounded-md transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <span className={`text-[15px] font-extrabold tabular-nums whitespace-nowrap ${isInflowToPettyCash ? 'text-[#008C86]' : 'text-rose-600'}`}>
+                              {hideBalances ? 'Rp ••••••' : `${isInflowToPettyCash ? '+' : '-'}${formatRupiah(tx.nominal)}`}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                onClick={() => handleOpenEditTx(tx)}
+                                title="Ubah"
+                                className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded-lg cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setDeletingTxId(tx.id)}
+                                title="Hapus"
+                                className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Table (Disamakan Ukuran, Jenis Font & Zebra Row dengan Tabel Riwayat Transaksi) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b-2 border-teal-200/80 bg-gradient-to-r from-[#EBF7F6] to-[#EFF5FA] text-[13px] font-bold text-slate-700">
+                          <th className="py-3.5 px-5">Tanggal</th>
+                          <th className="py-3.5 px-4">Mutasi</th>
+                          <th className="py-3.5 px-4">Detail Belanja</th>
+                          <th className="py-3.5 px-4">Sumber / Tujuan</th>
+                          <th className="py-3.5 px-4 text-right">Nominal</th>
+                          <th className="py-3.5 px-5 text-center w-24">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 text-sm">
+                        {filteredPettyCashTransactions.map((tx) => {
+                          const isTopUp = isPettyCashTopUp(tx);
+                          const isReturn = isPettyCashReturn(tx);
+                          const isInflowToPettyCash = isTopUp || (!isReturn && tx.jenis === 'pemasukan');
+
+                          return (
+                            <tr key={tx.id} className="odd:bg-white even:bg-[#F5F9FB] hover:bg-teal-50/75 transition-colors">
+                              <td className="py-4 px-5 text-sm font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                                {formatDateIndo(tx.tanggal)}
+                              </td>
+                              <td className="py-4 px-4 whitespace-nowrap">
+                                {isTopUp ? (
+                                  <span className="inline-flex items-center gap-1.5 font-bold text-sm text-[#008C86]">
+                                    <ArrowUpRight className="w-4 h-4 shrink-0" />
+                                    <span>Isi Uang Tunai</span>
+                                  </span>
+                                ) : isReturn ? (
+                                  <span className="inline-flex items-center gap-1.5 font-bold text-sm text-slate-700">
+                                    <ArrowRightLeft className="w-4 h-4 shrink-0" />
+                                    <span>Setor ke Bank</span>
+                                  </span>
+                                ) : tx.jenis === 'pemasukan' ? (
+                                  <span className="inline-flex items-center gap-1.5 font-bold text-sm text-emerald-700">
+                                    <ArrowUpRight className="w-4 h-4 shrink-0" />
+                                    <span>Pemasukan Tunai</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 font-bold text-sm text-rose-600">
+                                    <ArrowDownRight className="w-4 h-4 shrink-0" />
+                                    <span>Belanja Tunai</span>
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-4 px-4">
+                                <div className="text-[15px] font-bold text-slate-900 leading-snug">
+                                  {tx.keterangan || tx.kategori}
+                                </div>
+                                <div className="text-[13px] font-semibold text-[#008C86] mt-0.5">
+                                  {tx.kategori}
+                                </div>
+                              </td>
+                              <td className="py-4 px-4 whitespace-nowrap text-slate-700 text-sm font-medium">
+                                {isTopUp ? (
+                                  `Dari ${tx.metodeKas}`
+                                ) : isReturn ? (
+                                  `Ke ${tx.metodeKas}`
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 text-[#008C86] font-semibold">
+                                    <Banknote className="w-4 h-4 shrink-0" />
+                                    <span>Dompet Tunai</span>
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-4 px-4 text-right tabular-nums font-extrabold text-[15px] whitespace-nowrap">
+                                <span className={isInflowToPettyCash ? 'text-[#008C86]' : 'text-rose-600'}>
+                                  {hideBalances ? 'Rp ••••••' : `${isInflowToPettyCash ? '+' : '-'}${formatRupiah(tx.nominal)}`}
+                                </span>
+                              </td>
+                              <td className="py-4 px-5 text-center whitespace-nowrap">
+                                <div className="flex items-center justify-center gap-1">
+                                  <button
+                                    onClick={() => handleOpenEditTx(tx)}
+                                    title="Ubah catatan"
+                                    className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Edit2 className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    onClick={() => setDeletingTxId(tx.id)}
+                                    title="Hapus catatan"
+                                    className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
 
           </div>
         )}
 
-        {/* VIEW 2: DAFTAR ASET & TABUNGAN (TERPISAH ANTARA TABUNGAN CASH VS ASET LOGAM MULIA) */}
+        {/* VIEW 3: TABUNGAN & ASET */}
         {activeTab === 'aset' && (
-          <div className="space-y-6">
+          <div className="space-y-5">
             
-            {/* Header Kontrol & Portofolio Summary */}
-            <div className="rounded-2xl overflow-hidden border border-indigo-950/15 shadow-xs bg-white">
-              <div className="bg-[#16223D] text-white p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            {/* Ringkasan Tabungan & Emas */}
+            <div className="rounded-3xl overflow-hidden border border-blue-900/10 shadow-xs bg-white">
+              <div className="bg-gradient-to-br from-[#162C54] to-[#214585] text-white p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <span className="text-xs font-semibold text-indigo-200 block">
-                    Total Portofolio Gabungan · {asetList.length} Pos
+                  <span className="text-xs font-semibold text-blue-200 block">
+                    Total Tabungan & Aset Keluarga · {asetList.length} Pos
                   </span>
-                  <div className="text-3xl font-bold font-mono tabular-nums text-white tracking-tight mt-1">
-                    {formatRupiah(totalAset)}
+                  <div className="font-display text-3xl font-extrabold tabular-nums text-white tracking-tight mt-1">
+                    {displayRp(totalAset)}
                   </div>
-                  <p className="text-xs text-slate-300 mt-1.5">
-                    Simpanan uang kas cair dan aset logam mulia keluarga tercatat terpisah dengan estimasi harga jual terkini.
+                  <p className="text-xs text-blue-100/90 mt-1.5">
+                    Tabungan Cash: <strong>{displayRp(totalTabunganCash)}</strong> · Emas & Aset: <strong>{displayRp(totalAsetLogamMulia)}</strong>
                   </p>
                 </div>
 
-                {/* Tombol Tambah Spesifik */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     onClick={() => handleOpenCreateAset('cash')}
-                    className="px-4 py-2 text-xs font-semibold text-indigo-950 bg-indigo-200 hover:bg-indigo-100 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+                    className="px-4 py-2.5 text-xs font-bold text-blue-950 bg-white hover:bg-blue-50 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>+ Tabungan Cash</span>
+                    <span>Tabungan Cash</span>
                   </button>
 
                   <button
                     onClick={() => handleOpenCreateAset('aset')}
-                    className="px-4 py-2 text-xs font-semibold text-amber-950 bg-amber-300 hover:bg-amber-200 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+                    className="px-4 py-2.5 text-xs font-bold text-amber-950 bg-amber-300 hover:bg-amber-200 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
                   >
                     <Coins className="w-4 h-4" />
-                    <span>+ Logam Mulia / Aset</span>
-                  </button>
-
-                  <button
-                    onClick={() => exportAsetCSV(asetList)}
-                    className="px-3.5 py-2 text-xs font-semibold text-slate-100 bg-white/10 hover:bg-white/20 border border-white/15 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Ekspor CSV</span>
+                    <span>Emas / Aset</span>
                   </button>
                 </div>
               </div>
 
-              {/* Tab Filter & Sub-Total */}
-              <div className="px-5 py-3.5 bg-[#F5F7FB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl self-start sm:self-auto border border-slate-300/60 overflow-x-auto">
-                  <button
-                    onClick={() => setAsetFilter('semua')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                      asetFilter === 'semua'
-                        ? 'bg-[#16223D] text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
+              {/* Filter Dropdown Sederhana */}
+              <div className="px-5 py-3.5 bg-[#F5F8FC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative w-full sm:w-64">
+                  <select
+                    aria-label="Filter tampilan tabungan atau aset"
+                    value={asetFilter}
+                    onChange={(e) => setAsetFilter(e.target.value as typeof asetFilter)}
+                    className="w-full appearance-none bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl pl-3.5 pr-9 py-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
-                    Semua Pos ({asetList.length})
-                  </button>
-
-                  <button
-                    onClick={() => setAsetFilter('cash')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                      asetFilter === 'cash'
-                        ? 'bg-indigo-700 text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    <PiggyBank className="w-3.5 h-3.5" />
-                    <span>Tabungan Cash ({cashSavingsItems.length})</span>
-                  </button>
-
-                  <button
-                    onClick={() => setAsetFilter('aset')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                      asetFilter === 'aset'
-                        ? 'bg-amber-700 text-white shadow-xs font-semibold'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    <Coins className="w-3.5 h-3.5" />
-                    <span>Aset & Logam Mulia ({physicalAssetsItems.length})</span>
-                  </button>
+                    <option value="semua">Tampilkan Semua ({asetList.length})</option>
+                    <option value="cash">Tabungan Cash Saja ({cashSavingsItems.length})</option>
+                    <option value="aset">Emas & Aset Saja ({physicalAssetsItems.length})</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
                 </div>
 
-                {/* Ringkasan Subtotal Cepat */}
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <div>
-                    <span className="text-slate-600">Cash: </span>
-                    <strong className="font-mono text-indigo-900 font-bold">{formatRupiah(totalTabunganCash)}</strong>
-                  </div>
-                  <span className="text-slate-300">|</span>
-                  <div>
-                    <span className="text-slate-600">Aset/Emas: </span>
-                    <strong className="font-mono text-amber-900 font-bold">{formatRupiah(totalAsetLogamMulia)}</strong>
-                  </div>
-                </div>
+                <button
+                  onClick={() => exportAsetCSV(asetList)}
+                  className="self-start sm:self-auto px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-blue-700" />
+                  <span>Unduh Excel (CSV)</span>
+                </button>
               </div>
             </div>
 
-            {/* BAGIAN 1: TABUNGAN CASH & REKENING BANK (LIKUID) */}
+            {/* BAGIAN 1: TABUNGAN CASH */}
             {(asetFilter === 'semua' || asetFilter === 'cash') && (
-              <div className="space-y-3.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">
-                      Tabungan Cash & Rekening Bank
+                      Tabungan Cash & Rekening
                     </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      {cashSavingsItems.length} pos · Total dana likuid:{' '}
-                      <strong className="font-mono tabular-nums text-indigo-900">
-                        {formatRupiah(totalTabunganCash)}
-                      </strong>
+                    <p className="text-xs text-slate-500">
+                      Total {displayRp(totalTabunganCash)} dari {cashSavingsItems.length} pos simpanan
                     </p>
                   </div>
-
                   <button
                     onClick={() => handleOpenCreateAset('cash')}
-                    className="self-start sm:self-auto px-3.5 py-2 text-xs font-semibold text-indigo-900 bg-indigo-100/80 hover:bg-indigo-200/80 border border-indigo-200 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    className="px-3.5 py-2 text-xs font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Tambah Pos Cash</span>
+                    <span>Tambah</span>
                   </button>
                 </div>
 
                 {cashSavingsItems.length === 0 ? (
-                  <div className="bg-white border border-dashed border-indigo-300 rounded-xl p-8 text-center shadow-xs">
-                    <PiggyBank className="w-9 h-9 text-indigo-400 mx-auto mb-2" />
-                    <h4 className="text-sm font-bold text-slate-800">Belum ada pos tabungan cash</h4>
-                    <p className="text-xs text-slate-600 mt-1 max-w-sm mx-auto">
-                      Catat rekening bank (BCA, Mandiri, BSI), tabungan dana darurat, atau deposito keluarga Anda.
+                  <div className="bg-white border border-dashed border-blue-200 rounded-2xl p-8 text-center">
+                    <PiggyBank className="w-9 h-9 text-blue-400 mx-auto mb-2" />
+                    <h4 className="text-sm font-bold text-slate-800">Belum ada tabungan cash</h4>
+                    <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                      Catat tabungan bank atau dana darurat keluarga Anda di sini.
                     </p>
-                    <button
-                      onClick={() => handleOpenCreateAset('cash')}
-                      className="mt-3 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
-                    >
-                      + Tambah Tabungan Cash
-                    </button>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {cashSavingsItems.map((aset) => {
-                      return (
-                        <div 
-                          key={aset.id}
-                          className="bg-white border border-indigo-200/80 hover:border-indigo-300 rounded-xl overflow-hidden shadow-xs transition-colors flex flex-col justify-between"
-                        >
-                          <div>
-                            <div className="px-5 py-3.5 bg-[#F2F5FC] border-b border-indigo-100 flex items-start justify-between gap-3">
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div className="p-2 bg-white text-indigo-700 rounded-lg border border-indigo-200/70 shrink-0">
-                                  {getAsetIcon(aset.kategori)}
-                                </div>
-                                <div className="min-w-0">
-                                  <h4 className="text-base font-bold text-slate-900 leading-snug truncate">{aset.nama}</h4>
-                                  <p className="text-xs text-slate-600 mt-0.5 truncate">
-                                    {getAsetKategoriLabel(aset.kategori)} · {aset.institusi || 'Bank'}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  onClick={() => handleOpenEditAset(aset)}
-                                  title="Ubah data tabungan"
-                                  className="p-1.5 text-slate-500 hover:text-indigo-800 hover:bg-white rounded-lg transition-colors cursor-pointer"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  onClick={() => setDeletingAsetId(aset.id)}
-                                  title="Hapus pos tabungan"
-                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                    {cashSavingsItems.map((aset) => (
+                      <div 
+                        key={aset.id}
+                        className="bg-gradient-to-br from-sky-50/95 via-[#F4F9FF] to-indigo-50/85 border border-sky-200/90 hover:border-sky-300 rounded-2xl overflow-hidden shadow-xs transition-colors flex flex-col justify-between"
+                      >
+                        <div className="px-5 py-4 bg-gradient-to-r from-sky-100/85 to-blue-100/65 border-b border-sky-200/70 flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-2.5 bg-blue-600 text-white rounded-xl shadow-xs shrink-0">
+                              {getAsetIcon(aset.kategori)}
                             </div>
-
-                            {aset.keterangan && (
-                              <p className="px-5 pt-3.5 text-xs text-slate-600 leading-relaxed">
-                                {aset.keterangan}
+                            <div className="min-w-0">
+                              <h4 className="text-base font-bold text-slate-900 leading-snug truncate">{aset.nama}</h4>
+                              <p className="text-xs font-medium text-blue-900/75 mt-0.5 truncate">
+                                {getAsetKategoriLabel(aset.kategori)} · {aset.institusi || 'Bank'}
                               </p>
-                            )}
+                            </div>
                           </div>
 
-                          <div className="p-5 flex items-end justify-between gap-3">
-                            <div>
-                              <span className="text-xs text-slate-500 block">Saldo Tabungan</span>
-                              <span className="text-2xl font-bold font-mono tabular-nums text-indigo-950 mt-0.5 block">
-                                {formatRupiah(aset.nominal)}
-                              </span>
-                            </div>
-
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
-                              onClick={() => handleOpenCreateTx('pengeluaran', aset.id)}
-                              className="px-3.5 py-2 text-xs font-semibold text-indigo-900 bg-indigo-100/80 hover:bg-indigo-200/80 border border-indigo-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
+                              onClick={() => handleOpenEditAset(aset)}
+                              className="p-1.5 text-slate-600 hover:text-blue-900 hover:bg-white/80 rounded-lg cursor-pointer"
                             >
-                              <ArrowRight className="w-3.5 h-3.5" />
-                              <span>+ Setor dari Kas</span>
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => setDeletingAsetId(aset.id)}
+                              className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
-                      );
-                    })}
+
+                        <div className="p-5 flex items-end justify-between gap-3">
+                          <div>
+                            <span className="text-xs font-medium text-blue-900/70 block">Saldo Saat Ini</span>
+                            <span className="text-xl sm:text-2xl font-extrabold tabular-nums text-slate-900 mt-0.5 block">
+                              {displayRp(aset.nominal)}
+                            </span>
+                          </div>
+
+                          <button
+                            onClick={() => handleOpenCreateTx('pengeluaran', aset.id)}
+                            className="px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 shadow-xs"
+                          >
+                            <ArrowRight className="w-3.5 h-3.5" />
+                            <span>Setor</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
             )}
 
-            {/* BAGIAN 2: ASET, LOGAM MULIA & INVESTASI */}
+            {/* BAGIAN 2: EMAS, PERAK & ASET */}
             {(asetFilter === 'semua' || asetFilter === 'aset') && (
               <div className="space-y-4 pt-2">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">
-                      Aset, Logam Mulia & Investasi
+                      Emas, Perak & Aset Lainnya
                     </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      {physicalAssetsItems.length} pos · Estimasi total saat dijual hari ini:{' '}
-                      <strong className="font-mono tabular-nums text-amber-950">
-                        {formatRupiah(totalAsetLogamMulia)}
-                      </strong>
+                    <p className="text-xs text-slate-500">
+                      Perkiraan total jika dijual hari ini: <strong className="text-slate-900">{displayRp(totalAsetLogamMulia)}</strong>
                     </p>
                   </div>
-
                   <button
                     onClick={() => handleOpenCreateAset('aset')}
-                    className="self-start sm:self-auto px-3.5 py-2 text-xs font-semibold text-amber-950 bg-amber-100/90 hover:bg-amber-200/80 border border-amber-300/80 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    className="px-3.5 py-2 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Tambah Aset / Logam Mulia</span>
+                    <span>Tambah</span>
                   </button>
                 </div>
 
-                {/* Strip Referensi Harga Jual (Buyback) Hari Ini */}
-                <div className="bg-white border border-amber-200/80 rounded-xl shadow-xs overflow-hidden">
-                  <div className="px-4 py-3 bg-[#FBF4E3] border-b border-amber-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {/* Info Harga Jual Emas & Perak Hari Ini */}
+                <div className="bg-white border border-amber-200/80 rounded-2xl shadow-xs overflow-hidden">
+                  <div className="px-4 py-3 bg-[#FFF8EB] border-b border-amber-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2">
                       <span className="text-xs font-bold text-amber-950">
                         Harga Jual (Buyback) Hari Ini
                       </span>
                       {goldPrices?.priceDate && (
-                        <>
-                          <span className="text-amber-400" aria-hidden="true">·</span>
-                          <span className="text-xs font-medium text-amber-900/80">{goldPrices.priceDate}</span>
-                        </>
+                        <span className="text-xs text-amber-800/80">· {goldPrices.priceDate}</span>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={handleRefreshGoldPrices}
                         disabled={isLoadingGoldPrices}
-                        className="px-3 py-1.5 text-xs font-semibold text-amber-950 bg-white hover:bg-amber-50 border border-amber-300/80 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60 whitespace-nowrap"
+                        className="px-3 py-1.5 text-xs font-semibold text-amber-950 bg-white hover:bg-amber-50 border border-amber-200 rounded-xl cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${isLoadingGoldPrices ? 'animate-spin' : ''}`} />
-                        <span>{isLoadingGoldPrices ? 'Memperbarui...' : 'Perbarui'}</span>
+                        <span>{isLoadingGoldPrices ? 'Memuat...' : 'Perbarui'}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={handleOpenManualGoldEditor}
-                        className="px-3 py-1.5 text-xs font-semibold text-amber-900 hover:text-amber-950 hover:bg-amber-100/70 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                        className="px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100/70 rounded-xl cursor-pointer"
                       >
                         {isEditingManualGold ? 'Tutup' : 'Atur Manual'}
                       </button>
@@ -2481,14 +2845,14 @@ export default function App() {
                   </div>
 
                   {goldPriceError && (
-                    <div className="px-4 py-2.5 text-xs text-rose-800 bg-rose-50 border-b border-rose-200 flex items-center justify-between gap-2">
+                    <div className="px-4 py-2.5 text-xs text-rose-700 bg-rose-50 border-b border-rose-100 flex items-center justify-between gap-2">
                       <span>{goldPriceError}</span>
                       <button
                         type="button"
                         onClick={handleOpenManualGoldEditor}
                         className="font-semibold underline cursor-pointer shrink-0"
                       >
-                        Input Manual
+                        Isi Manual
                       </button>
                     </div>
                   )}
@@ -2499,89 +2863,89 @@ export default function App() {
                       className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
                     >
                       <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Antam (Rp/gr)
-                        </label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Antam (Rp/gr)</label>
                         <input
                           type="text"
                           inputMode="numeric"
                           value={manualAntamSell}
                           onChange={(e) => setManualAntamSell(e.target.value.replace(/[^0-9]/g, ''))}
                           placeholder="2175000"
-                          className="w-full px-3 py-1.5 text-xs font-mono font-semibold bg-white border border-slate-300 rounded-lg text-slate-900"
+                          className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl text-slate-900"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          UBS (Rp/gr)
-                        </label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">UBS (Rp/gr)</label>
                         <input
                           type="text"
                           inputMode="numeric"
                           value={manualUbsSell}
                           onChange={(e) => setManualUbsSell(e.target.value.replace(/[^0-9]/g, ''))}
                           placeholder="2175000"
-                          className="w-full px-3 py-1.5 text-xs font-mono font-semibold bg-white border border-slate-300 rounded-lg text-slate-900"
+                          className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl text-slate-900"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Galeri 24 (Rp/gr)
-                        </label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Galeri 24 (Rp/gr)</label>
                         <input
                           type="text"
                           inputMode="numeric"
                           value={manualG24Sell}
                           onChange={(e) => setManualG24Sell(e.target.value.replace(/[^0-9]/g, ''))}
                           placeholder="2199000"
-                          className="w-full px-3 py-1.5 text-xs font-mono font-semibold bg-white border border-slate-300 rounded-lg text-slate-900"
+                          className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl text-slate-900"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Perak (Rp/gr)
-                        </label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Perak (Rp/gr)</label>
                         <input
                           type="text"
                           inputMode="numeric"
                           value={manualPerakSell}
                           onChange={(e) => setManualPerakSell(e.target.value.replace(/[^0-9]/g, ''))}
                           placeholder="25500"
-                          className="w-full px-3 py-1.5 text-xs font-mono font-semibold bg-white border border-slate-300 rounded-lg text-slate-900"
+                          className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl text-slate-900"
                         />
                       </div>
                       <button
                         type="submit"
-                        className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer transition-colors"
+                        className="px-4 py-2 text-xs font-semibold text-white bg-[#009B95] hover:bg-[#00837E] rounded-xl cursor-pointer"
                       >
-                        Simpan Harga
+                        Simpan
                       </button>
                     </form>
                   )}
 
                   {goldPrices ? (
                     <>
-                      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/70">
-                        {([goldPrices.antam, goldPrices.ubs, goldPrices.galeri24] as const).map((q) => (
-                          <div key={q.brand} className="px-4 py-3.5 space-y-0.5">
-                            <span className="text-xs font-semibold text-slate-600 block">
-                              Emas {q.label}
-                            </span>
-                            <div className="text-base font-bold font-mono tabular-nums text-slate-900">
-                              {formatRupiah(q.sellPerGram)}
-                              <span className="text-xs font-normal text-slate-500">/gr</span>
+                      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-amber-200/60">
+                        {([goldPrices.antam, goldPrices.ubs, goldPrices.galeri24] as const).map((q, qIdx) => {
+                          const cellBg =
+                            qIdx === 0
+                              ? 'bg-gradient-to-br from-amber-50/90 to-yellow-50/70'
+                              : qIdx === 1
+                              ? 'bg-gradient-to-br from-orange-50/75 to-amber-50/60'
+                              : 'bg-gradient-to-br from-yellow-50/80 to-amber-50/65';
+                          return (
+                            <div key={q.brand} className={`px-4 py-3.5 space-y-0.5 ${cellBg}`}>
+                              <span className="text-xs font-semibold text-amber-900/80 block">
+                                Emas {q.label}
+                              </span>
+                              <div className="text-sm sm:text-base font-extrabold tabular-nums text-slate-900">
+                                {formatRupiah(q.sellPerGram)}
+                                <span className="text-xs font-normal text-amber-800/70">/gr</span>
+                              </div>
+                              <span className="text-xs text-slate-600 block tabular-nums">
+                                Beli: {formatRupiah(q.buyPerGram)}
+                              </span>
                             </div>
-                            <span className="text-xs text-slate-600 block font-mono tabular-nums">
-                              Beli: {formatRupiah(q.buyPerGram)}
-                            </span>
-                          </div>
-                        ))}
+                          );
+                        })}
 
-                        <div className="px-4 py-3.5 space-y-0.5 bg-slate-50/70">
-                          <span className="text-xs font-semibold text-slate-700 block">
+                        <div className="px-4 py-3.5 space-y-0.5 bg-gradient-to-br from-slate-100/95 to-indigo-50/70">
+                          <span className="text-xs font-semibold text-indigo-900/80 block">
                             Perak (Silver)
                           </span>
-                          <div className="text-base font-bold font-mono tabular-nums text-slate-900">
+                          <div className="text-sm sm:text-base font-extrabold tabular-nums text-slate-900">
                             {goldPrices.perak?.sellPerGram
                               ? formatRupiah(goldPrices.perak.sellPerGram)
                               : 'Belum diatur'}
@@ -2589,14 +2953,12 @@ export default function App() {
                               <span className="text-xs font-normal text-slate-500">/gr</span>
                             ) : null}
                           </div>
-                          <span className="text-xs text-slate-600 block">
-                            Harga pasar per gram
-                          </span>
+                          <span className="text-xs text-slate-600 block">Harga pasar per gram</span>
                         </div>
                       </div>
 
                       {goldPrices.sources && goldPrices.sources.some((s) => s.uri) && (
-                        <div className="px-4 py-2 bg-[#F7F9FC] border-t border-slate-200/70 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                        <div className="px-4 py-2 bg-[#F8FAFC] border-t border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                           <span>Sumber:</span>
                           {goldPrices.sources
                             .filter((s) => s.uri)
@@ -2607,9 +2969,9 @@ export default function App() {
                                 href={s.uri}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-950 hover:underline font-medium"
+                                className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 hover:underline font-medium"
                               >
-                                <span className="truncate max-w-[220px]">{s.title || s.uri}</span>
+                                <span className="truncate max-w-[200px]">{s.title || s.uri}</span>
                                 <ExternalLink className="w-3 h-3 shrink-0" />
                               </a>
                             ))}
@@ -2618,26 +2980,20 @@ export default function App() {
                     </>
                   ) : (
                     !isLoadingGoldPrices && (
-                      <div className="px-4 py-3 text-xs text-slate-600">
-                        Belum ada data harga emas & perak hari ini. Klik <strong>Perbarui</strong> atau <strong>Atur Manual</strong> untuk menghitung estimasi nilai jual.
+                      <div className="px-4 py-3 text-xs text-slate-500">
+                        Klik <strong>Perbarui</strong> atau <strong>Atur Manual</strong> untuk melihat perkiraan harga jual emas hari ini.
                       </div>
                     )
                   )}
                 </div>
 
                 {physicalAssetsItems.length === 0 ? (
-                  <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center">
+                  <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-8 text-center">
                     <Coins className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-                    <h4 className="text-sm font-semibold text-slate-800">Belum ada pos logam mulia atau aset</h4>
-                    <p className="text-xs text-slate-600 mt-1 max-w-sm mx-auto">
-                      Catat kepemilikan emas Antam, UBS, Galeri 24, perak batangan, investasi, atau properti keluarga.
+                    <h4 className="text-sm font-bold text-slate-800">Belum ada aset atau emas</h4>
+                    <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                      Catat simpanan emas Antam, UBS, Galeri 24, perak, atau properti Anda di sini.
                     </p>
-                    <button
-                      onClick={() => handleOpenCreateAset('aset')}
-                      className="mt-3 px-4 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg transition-colors cursor-pointer"
-                    >
-                      + Tambah Logam Mulia / Aset
-                    </button>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2645,6 +3001,8 @@ export default function App() {
                       const val = assetValuations[aset.id];
                       const isPerak = val?.isSilverAsset || aset.kategori === 'perak';
                       const isEmas = !isPerak && aset.kategori === 'emas';
+                      const isInvestasi = aset.kategori === 'investasi';
+                      const isProperti = aset.kategori === 'properti';
                       const hasLiveRate = isEmas
                         ? Boolean(val?.isLiveGoldEstimate)
                         : isPerak
@@ -2666,88 +3024,128 @@ export default function App() {
                         subtitleParts.push(aset.institusi);
                       }
 
-                      const headerBg = isEmas
-                        ? 'bg-[#FCF5E4] border-b border-amber-200/70'
+                      const cardTheme = isEmas
+                        ? {
+                            shell: 'bg-gradient-to-br from-amber-50/95 via-[#FFF9EA] to-orange-50/85 border-amber-200/90 hover:border-amber-300',
+                            header: 'bg-gradient-to-r from-amber-100/90 to-yellow-100/75 border-b border-amber-200/75',
+                            subtitle: 'text-amber-900/75',
+                            iconBox: 'bg-amber-500 text-white',
+                            divider: 'border-amber-200/65',
+                            footer: 'bg-amber-100/45 border-t border-amber-200/65',
+                          }
                         : isPerak
-                        ? 'bg-[#EFF2F6] border-b border-slate-200'
-                        : 'bg-[#F2F6FA] border-b border-slate-200';
+                        ? {
+                            shell: 'bg-gradient-to-br from-slate-100/95 via-[#F6F8FC] to-indigo-50/85 border-slate-300/85 hover:border-indigo-300',
+                            header: 'bg-gradient-to-r from-slate-200/80 to-indigo-100/70 border-b border-slate-300/70',
+                            subtitle: 'text-slate-700',
+                            iconBox: 'bg-slate-600 text-white',
+                            divider: 'border-slate-200/85',
+                            footer: 'bg-slate-200/45 border-t border-slate-300/65',
+                          }
+                        : isInvestasi
+                        ? {
+                            shell: 'bg-gradient-to-br from-emerald-50/95 via-[#F3FBF7] to-teal-50/85 border-emerald-200/90 hover:border-emerald-300',
+                            header: 'bg-gradient-to-r from-emerald-100/85 to-teal-100/70 border-b border-emerald-200/75',
+                            subtitle: 'text-emerald-900/75',
+                            iconBox: 'bg-emerald-600 text-white',
+                            divider: 'border-emerald-200/65',
+                            footer: 'bg-emerald-100/45 border-t border-emerald-200/65',
+                          }
+                        : isProperti
+                        ? {
+                            shell: 'bg-gradient-to-br from-violet-50/95 via-[#F7F5FF] to-indigo-50/85 border-violet-200/90 hover:border-violet-300',
+                            header: 'bg-gradient-to-r from-violet-100/85 to-indigo-100/70 border-b border-violet-200/75',
+                            subtitle: 'text-violet-900/75',
+                            iconBox: 'bg-violet-600 text-white',
+                            divider: 'border-violet-200/65',
+                            footer: 'bg-violet-100/45 border-t border-violet-200/65',
+                          }
+                        : {
+                            shell: 'bg-gradient-to-br from-cyan-50/95 via-[#F3FAFC] to-sky-50/85 border-cyan-200/90 hover:border-cyan-300',
+                            header: 'bg-gradient-to-r from-cyan-100/85 to-sky-100/70 border-b border-cyan-200/75',
+                            subtitle: 'text-cyan-900/75',
+                            iconBox: 'bg-cyan-600 text-white',
+                            divider: 'border-cyan-200/65',
+                            footer: 'bg-cyan-100/45 border-t border-cyan-200/65',
+                          };
 
                       return (
                         <div
                           key={aset.id}
-                          className="bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl overflow-hidden shadow-xs transition-colors flex flex-col justify-between"
+                          className={`${cardTheme.shell} border rounded-2xl overflow-hidden shadow-xs transition-colors flex flex-col justify-between`}
                         >
-                          {/* Header Kartu */}
-                          <div className={`px-5 py-3.5 ${headerBg} flex items-start justify-between gap-3`}>
-                            <div className="min-w-0">
-                              <h4 className="text-base font-bold text-slate-900 leading-snug truncate">
-                                {aset.nama}
-                              </h4>
-                              <p className="text-xs font-medium text-slate-600 mt-0.5 truncate">
-                                {subtitleParts.join(' · ')}
-                              </p>
+                          <div className={`px-5 py-3.5 ${cardTheme.header} flex items-start justify-between gap-3`}>
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className={`p-2 rounded-xl shadow-xs shrink-0 ${cardTheme.iconBox}`}>
+                                {getAsetIcon(aset.kategori)}
+                              </div>
+                              <div className="min-w-0">
+                                <h4 className="text-base font-bold text-slate-900 leading-snug truncate">
+                                  {aset.nama}
+                                </h4>
+                                <p className={`text-xs font-medium mt-0.5 truncate ${cardTheme.subtitle}`}>
+                                  {subtitleParts.join(' · ')}
+                                </p>
+                              </div>
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 onClick={() => handleOpenEditAset(aset)}
-                                title="Ubah data aset"
-                                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white rounded-lg transition-colors cursor-pointer"
+                                className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-white/80 rounded-lg cursor-pointer"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 onClick={() => setDeletingAsetId(aset.id)}
-                                title="Hapus aset"
-                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </div>
 
-                          {/* Nilai Utama: Estimasi Jual vs Modal Beli */}
                           <div className="p-5 space-y-3.5">
                             <div>
                               <span className="text-xs font-medium text-slate-600 block">
                                 {hasLiveRate
-                                  ? 'Estimasi Jual Hari Ini'
+                                  ? 'Perkiraan Harga Jual Hari Ini'
                                   : isPerak
-                                  ? 'Nilai Aset Perak'
+                                  ? 'Nilai Perak'
                                   : isEmas
-                                  ? 'Nilai Estimasi Emas'
-                                  : 'Nilai Taksiran'}
+                                  ? 'Perkiraan Nilai Emas'
+                                  : 'Perkiraan Nilai Aset'}
                               </span>
-                              <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 tracking-tight mt-0.5">
-                                {formatRupiah(val?.displayNominal ?? aset.nominal)}
+                              <div className="text-2xl font-extrabold tabular-nums text-slate-900 tracking-tight mt-0.5">
+                                {displayRp(val?.displayNominal ?? aset.nominal)}
                               </div>
                               {hasLiveRate && val?.beratGram && val?.sellPerGram && (
-                                <span className="text-xs font-mono text-slate-600 block mt-0.5">
+                                <span className="text-xs text-slate-600 tabular-nums block mt-0.5">
                                   {val.beratGram} gr × {formatRupiah(val.sellPerGram)}/gr
                                 </span>
                               )}
                             </div>
 
                             {(isEmas || isPerak) && (
-                              <div className="pt-3 border-t border-slate-200/70 grid grid-cols-2 gap-3 text-xs">
+                              <div className={`pt-3 border-t ${cardTheme.divider} grid grid-cols-2 gap-3 text-xs`}>
                                 <div>
                                   <span className="text-slate-600 block">Modal Beli</span>
-                                  <span className="font-mono tabular-nums font-semibold text-slate-800 mt-0.5 block text-sm">
-                                    {formatRupiah(aset.nominal)}
+                                  <span className="tabular-nums font-semibold text-slate-900 mt-0.5 block text-sm">
+                                    {displayRp(aset.nominal)}
                                   </span>
                                 </div>
 
                                 <div>
-                                  <span className="text-slate-600 block">Selisih Hari Ini</span>
+                                  <span className="text-slate-600 block">Untung / Rugi</span>
                                   {hasLiveRate && val ? (
                                     <span
-                                      className={`font-mono tabular-nums font-bold mt-0.5 block text-sm ${
-                                        val.unrealizedPnL >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                                      className={`tabular-nums font-bold mt-0.5 block text-sm ${
+                                        val.unrealizedPnL >= 0 ? 'text-emerald-700' : 'text-rose-600'
                                       }`}
                                     >
-                                      {val.unrealizedPnL >= 0 ? '+' : '-'}
-                                      {formatRupiah(Math.abs(val.unrealizedPnL))} ({val.unrealizedPnL >= 0 ? '+' : ''}
-                                      {val.unrealizedPct.toFixed(1)}%)
+                                      {hideBalances
+                                        ? `${val.unrealizedPnL >= 0 ? '+' : ''}${val.unrealizedPct.toFixed(1)}%`
+                                        : `${val.unrealizedPnL >= 0 ? '+' : '-'}${formatRupiah(Math.abs(val.unrealizedPnL))} (${val.unrealizedPnL >= 0 ? '+' : ''}${val.unrealizedPct.toFixed(1)}%)`}
                                     </span>
                                   ) : val?.needsGramInput ? (
                                     <button
@@ -2758,32 +3156,24 @@ export default function App() {
                                       {isPerak ? 'Isi berat gram →' : 'Isi merek & gram →'}
                                     </button>
                                   ) : (
-                                    <span className="text-slate-500 mt-0.5 block">-</span>
+                                    <span className="text-slate-400 mt-0.5 block">-</span>
                                   )}
                                 </div>
                               </div>
                             )}
-
-                            {aset.keterangan && (
-                              <p className="text-xs text-slate-600 leading-relaxed">
-                                {aset.keterangan}
-                              </p>
-                            )}
                           </div>
 
-                          {/* Aksi Kartu */}
-                          <div className="px-5 py-3 bg-[#F7F9FC] border-t border-slate-200/70 flex items-center justify-end gap-2">
+                          <div className={`px-5 py-3 ${cardTheme.footer} flex items-center justify-end gap-2`}>
                             <button
                               onClick={() => handleOpenCreateTx('pengeluaran', aset.id)}
-                              className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                              className="px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-white/90 hover:bg-white border border-slate-200/80 rounded-xl cursor-pointer"
                             >
                               + Tambah
                             </button>
 
                             <button
                               onClick={() => handleOpenJualAset(aset)}
-                              className="px-3.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
-                              title="Jual aset ini, catat harga jual, realisasi untung/rugi, dan masukkan ke kas/tabungan"
+                              className="px-3.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
                             >
                               <Tag className="w-3.5 h-3.5" />
                               <span>Jual</span>
@@ -2800,133 +3190,87 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 3: DAFTAR UTANG & PIUTANG */}
+        {/* VIEW 4: UTANG & PIUTANG */}
         {activeTab === 'utang_piutang' && (
-          <div className="space-y-4">
+          <div className="space-y-5">
             
-            {/* Header Kontrol Utang Piutang */}
-            <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Manajemen Utang & Piutang Keluarga
-                </h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  <strong>Bayar Utang</strong> otomatis mengurangi kas. <strong>Terima Piutang</strong> otomatis menambah kas.
-                </p>
-              </div>
+            {/* Header & Dropdown Filter Utang Piutang */}
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                    Catatan Utang & Piutang
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Bayar utang otomatis mengurangi kas, terima pelunasan piutang otomatis menambah kas.
+                  </p>
+                </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => exportDebtsCSV(debts)}
-                  className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Ekspor CSV</span>
-                </button>
-
-                <button
-                  onClick={() => handleOpenCreateDebt('utang')}
-                  className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>+ Catat Utang</span>
-                </button>
-
-                <button
-                  onClick={() => handleOpenCreateDebt('piutang')}
-                  className="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>+ Catat Piutang</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Filter Bar Utang Piutang */}
-            <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 overflow-x-auto border border-slate-200/70">
-                <button
-                  onClick={() => setDebtFilter('semua')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    debtFilter === 'semua' ? 'bg-[#0F241E] text-white shadow-xs font-semibold' : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Semua ({debts.length})
-                </button>
-
-                <button
-                  onClick={() => setDebtFilter('belum_lunas')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    debtFilter === 'belum_lunas' ? 'bg-amber-700 text-white shadow-xs font-semibold' : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Belum Lunas ({debts.filter(d => d.status === 'belum_lunas').length})
-                </button>
-
-                <button
-                  onClick={() => setDebtFilter('utang')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    debtFilter === 'utang' ? 'bg-rose-700 text-white shadow-xs font-semibold' : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Utang Saja ({debts.filter(d => d.tipe === 'utang').length})
-                </button>
-
-                <button
-                  onClick={() => setDebtFilter('piutang')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    debtFilter === 'piutang' ? 'bg-emerald-700 text-white shadow-xs font-semibold' : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Piutang Saja ({debts.filter(d => d.tipe === 'piutang').length})
-                </button>
-
-                <button
-                  onClick={() => setDebtFilter('lunas')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    debtFilter === 'lunas' ? 'bg-slate-800 text-white shadow-xs font-semibold' : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Lunas ({debts.filter(d => d.status === 'lunas').length})
-                </button>
-              </div>
-
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={debtSearchQuery}
-                  onChange={(e) => setDebtSearchQuery(e.target.value)}
-                  placeholder="Cari nama orang / keterangan..."
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white text-slate-900"
-                />
-              </div>
-
-            </div>
-
-            {/* List Utang & Piutang Cards */}
-            {filteredDebts.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-xl py-16 text-center shadow-xs">
-                <HandCoins className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-semibold text-slate-800">Tidak ada catatan utang atau piutang</h3>
-                <p className="text-sm text-slate-600 mt-1 max-w-sm mx-auto">
-                  Catat pinjaman yang harus Anda bayar atau piutang yang ingin Anda tagih.
-                </p>
-                <div className="flex items-center justify-center gap-2 mt-4">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => handleOpenCreateDebt('utang')}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors cursor-pointer"
+                    className="px-3.5 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
                   >
-                    + Catat Utang Baru
+                    <Plus className="w-4 h-4" />
+                    <span>Catat Utang</span>
                   </button>
+
                   <button
                     onClick={() => handleOpenCreateDebt('piutang')}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
+                    className="px-3.5 py-2 text-xs font-bold text-white bg-[#009B95] hover:bg-[#00837E] rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
                   >
-                    + Catat Piutang Baru
+                    <Plus className="w-4 h-4" />
+                    <span>Catat Piutang</span>
                   </button>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
+                <div className="relative">
+                  <select
+                    aria-label="Filter utang dan piutang"
+                    value={debtFilter}
+                    onChange={(e) => setDebtFilter(e.target.value as typeof debtFilter)}
+                    className="w-full appearance-none bg-[#F2F6F9] border border-slate-200 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl pl-3.5 pr-9 py-2.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#009B95]"
+                  >
+                    <option value="semua">Semua Catatan ({debts.length})</option>
+                    <option value="belum_lunas">Belum Lunas ({debts.filter(d => d.status === 'belum_lunas').length})</option>
+                    <option value="utang">Utang Saya ({debts.filter(d => d.tipe === 'utang').length})</option>
+                    <option value="piutang">Piutang Orang ({debts.filter(d => d.tipe === 'piutang').length})</option>
+                    <option value="lunas">Sudah Lunas ({debts.filter(d => d.status === 'lunas').length})</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={debtSearchQuery}
+                    onChange={(e) => setDebtSearchQuery(e.target.value)}
+                    placeholder="Cari nama orang atau catatan..."
+                    className="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm bg-[#F2F6F9] border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#009B95] focus:bg-white text-slate-900"
+                  />
+                </div>
+
+                <button
+                  onClick={() => exportDebtsCSV(debts)}
+                  className="px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-[#F2F6F9] hover:bg-slate-200/70 border border-slate-200 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <Download className="w-4 h-4 text-[#008C86]" />
+                  <span>Unduh Excel (CSV)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* List Kartu Utang & Piutang */}
+            {filteredDebts.length === 0 ? (
+              <div className="bg-white border border-slate-200/80 rounded-2xl py-14 text-center shadow-xs px-4">
+                <HandCoins className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-800">Tidak ada catatan utang atau piutang</h3>
+                <p className="text-sm text-slate-500 mt-1 max-w-sm mx-auto">
+                  Catat pinjaman yang harus Anda bayar atau uang yang dipinjam orang lain.
+                </p>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2936,56 +3280,104 @@ export default function App() {
                   const terbayar = Math.max(item.totalNominal - item.sisaNominal, 0);
                   const persenLunas = item.totalNominal > 0 ? (terbayar / item.totalNominal) * 100 : 0;
 
-                  const headerBg = isLunas
-                    ? 'bg-slate-100 border-b border-slate-200'
-                    : isUtang
-                    ? 'bg-[#FDF0F2] border-b border-rose-200/70'
-                    : 'bg-[#EBF7F0] border-b border-emerald-200/70';
+                  const debtTheme = isUtang
+                    ? isLunas
+                      ? {
+                          shell: 'bg-gradient-to-br from-red-50/95 via-[#FFF3F3] to-rose-50/80 border-red-200/85',
+                          header: 'bg-gradient-to-r from-red-200/65 via-red-100/85 to-rose-100/75 border-b border-red-200/75',
+                          iconBox: 'bg-emerald-600 text-white',
+                          typeText: 'text-red-800',
+                          track: 'bg-red-100',
+                          barFill: 'bg-emerald-500',
+                          amountText: 'text-slate-400 line-through',
+                          footer: 'bg-red-100/45 border-t border-red-200/65',
+                          actionBtn: 'bg-emerald-600 hover:bg-emerald-700',
+                        }
+                      : {
+                          shell: 'bg-gradient-to-br from-red-100/75 via-[#FFF0F0] to-rose-100/65 border-red-200 hover:border-red-300',
+                          header: 'bg-gradient-to-r from-red-200/80 via-red-100/90 to-rose-100/80 border-b border-red-200/85',
+                          iconBox: 'bg-red-600 text-white',
+                          typeText: 'text-red-800',
+                          track: 'bg-red-200/70',
+                          barFill: 'bg-red-500',
+                          amountText: 'text-red-600',
+                          footer: 'bg-red-100/65 border-t border-red-200/75',
+                          actionBtn: 'bg-red-600 hover:bg-red-700',
+                        }
+                    : isLunas
+                    ? {
+                        shell: 'bg-gradient-to-br from-emerald-50/75 via-[#F4FBF8] to-sky-50/75 border-emerald-200/80',
+                        header: 'bg-gradient-to-r from-emerald-100/75 to-sky-100/60 border-b border-emerald-200/65',
+                        iconBox: 'bg-emerald-600 text-white',
+                        typeText: 'text-emerald-800',
+                        track: 'bg-emerald-100',
+                        barFill: 'bg-emerald-500',
+                        amountText: 'text-slate-400 line-through',
+                        footer: 'bg-emerald-50/65 border-t border-emerald-200/65',
+                        actionBtn: 'bg-emerald-600 hover:bg-emerald-700',
+                      }
+                    : {
+                        shell: 'bg-gradient-to-br from-emerald-50/95 via-[#F5FCF8] to-green-50/80 border-emerald-200/90 hover:border-emerald-300',
+                        header: 'bg-gradient-to-r from-emerald-100/85 to-green-100/65 border-b border-emerald-200/75',
+                        iconBox: 'bg-emerald-600 text-white',
+                        typeText: 'text-emerald-800',
+                        track: 'bg-emerald-100',
+                        barFill: 'bg-emerald-600',
+                        amountText: 'text-emerald-700',
+                        footer: 'bg-emerald-100/40 border-t border-emerald-200/65',
+                        actionBtn: 'bg-emerald-600 hover:bg-emerald-700',
+                      };
 
                   return (
                     <div 
                       key={item.id}
-                      className={`bg-white border rounded-xl overflow-hidden shadow-xs transition-colors flex flex-col justify-between ${
-                        isLunas ? 'border-slate-200 opacity-85' : isUtang ? 'border-rose-200/90' : 'border-emerald-200/90'
-                      }`}
+                      className={`${debtTheme.shell} border rounded-2xl overflow-hidden shadow-xs transition-colors flex flex-col justify-between`}
                     >
-                      {/* Header Kartu Berwarna Lembut & Bersih Tanpa Pill */}
-                      <div className={`px-5 py-3.5 ${headerBg} flex items-start justify-between gap-3`}>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 text-xs font-semibold">
-                            <span className={isUtang ? 'text-rose-800' : 'text-emerald-800'}>
-                              {isUtang ? 'Utang (Kita Bayar)' : 'Piutang (Kita Tagih)'}
-                            </span>
-                            <span className="text-slate-400" aria-hidden="true">·</span>
+                      <div className={`px-5 py-3.5 ${debtTheme.header} flex items-start justify-between gap-3`}>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`p-2 rounded-xl shadow-xs shrink-0 ${debtTheme.iconBox}`}>
                             {isLunas ? (
-                              <span className="inline-flex items-center gap-1 text-emerald-800">
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Lunas</span>
-                              </span>
+                              <CheckCircle2 className="w-4 h-4" />
+                            ) : isUtang ? (
+                              <HandCoins className="w-4 h-4" />
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-amber-800">
-                                <Clock className="w-3.5 h-3.5" />
-                                <span>Belum Lunas</span>
-                              </span>
+                              <ArrowUpRight className="w-4 h-4" />
                             )}
                           </div>
-                          <h4 className="text-base font-bold text-slate-900 mt-1 truncate">
-                            {item.pihak}
-                          </h4>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold">
+                              <span className={debtTheme.typeText}>
+                                {isUtang ? 'Utang Saya' : 'Piutang'}
+                              </span>
+                              <span className="text-slate-400" aria-hidden="true">·</span>
+                              {isLunas ? (
+                                <span className="inline-flex items-center gap-1 text-emerald-700">
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Lunas</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-amber-800">
+                                  <Clock className="w-3.5 h-3.5" />
+                                  <span>Belum Lunas</span>
+                                </span>
+                              )}
+                            </div>
+                            <h4 className="text-base font-bold text-slate-900 mt-0.5 truncate">
+                              {item.pihak}
+                            </h4>
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             onClick={() => handleOpenEditDebt(item)}
-                            title="Ubah rincian"
-                            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-white/80 rounded-lg cursor-pointer"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => setDeletingDebtId(item.id)}
-                            title="Hapus catatan"
-                            className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -2994,62 +3386,53 @@ export default function App() {
 
                       <div className="p-5 space-y-3">
                         {item.keterangan && (
-                          <p className="text-xs text-slate-600 leading-relaxed">
+                          <p className="text-xs text-slate-700 leading-relaxed">
                             {item.keterangan}
                           </p>
                         )}
 
-                        {/* Tanggal & Jatuh Tempo */}
                         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
-                          <span>Mulai: <strong className="font-mono text-slate-800">{item.tanggalMulai}</strong></span>
+                          <span>Mulai: <strong className="text-slate-900">{formatDateIndo(item.tanggalMulai)}</strong></span>
                           {item.jatuhTempo && (
-                            <span>Jatuh Tempo: <strong className="font-mono text-rose-700">{item.jatuhTempo}</strong></span>
+                            <span>Jatuh Tempo: <strong className="text-red-700">{formatDateIndo(item.jatuhTempo)}</strong></span>
                           )}
                         </div>
 
-                        {/* Progress Bar Pelunasan */}
                         <div className="space-y-1.5">
-                          <div className="bg-slate-200/80 rounded-full h-2 overflow-hidden">
+                          <div className={`${debtTheme.track} rounded-full h-2 overflow-hidden`}>
                             <div 
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                isLunas ? 'bg-emerald-600' : isUtang ? 'bg-rose-500' : 'bg-emerald-600'
-                              }`}
+                              className={`h-full rounded-full transition-all duration-300 ${debtTheme.barFill}`}
                               style={{ width: `${Math.min(persenLunas, 100)}%` }}
                             />
                           </div>
 
                           <div className="flex items-center justify-between text-xs text-slate-600">
-                            <span>Total: <strong className="font-mono text-slate-800">{formatRupiah(item.totalNominal)}</strong></span>
-                            <span>Terbayar: <strong className="font-mono text-slate-800">{formatRupiah(terbayar)} ({persenLunas.toFixed(0)}%)</strong></span>
+                            <span>Total: <strong className="tabular-nums text-slate-900">{displayRp(item.totalNominal)}</strong></span>
+                            <span>Terbayar: <strong className="tabular-nums text-slate-900">{persenLunas.toFixed(0)}%</strong></span>
                           </div>
                         </div>
                       </div>
 
-                      {/* Footer Kartu & Tombol Aksi Pembayaran */}
-                      <div className="px-5 py-3.5 bg-[#F7F9FC] border-t border-slate-200/70 flex items-center justify-between gap-2">
+                      <div className={`px-5 py-3.5 ${debtTheme.footer} flex items-center justify-between gap-2`}>
                         <div>
-                          <span className="text-xs text-slate-600 block leading-tight">Sisa Belum Terbayar</span>
-                          <span className={`text-xl font-bold font-mono tabular-nums tracking-tight ${isLunas ? 'text-slate-400 line-through' : isUtang ? 'text-rose-700' : 'text-emerald-800'}`}>
-                            {formatRupiah(item.sisaNominal)}
+                          <span className="text-xs text-slate-600 block leading-tight">Sisa Belum Lunas</span>
+                          <span className={`text-xl font-extrabold tabular-nums tracking-tight ${debtTheme.amountText}`}>
+                            {displayRp(item.sisaNominal)}
                           </span>
                         </div>
 
                         {!isLunas ? (
                           <button
                             onClick={() => handleOpenPayment(item)}
-                            className={`px-4 py-2 text-xs font-semibold text-white rounded-lg shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
-                              isUtang 
-                                ? 'bg-rose-600 hover:bg-rose-700' 
-                                : 'bg-emerald-700 hover:bg-emerald-800'
-                            }`}
+                            className={`px-4 py-2 text-xs font-bold text-white rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs ${debtTheme.actionBtn}`}
                           >
                             {isUtang ? <ArrowDownRight className="w-3.5 h-3.5" /> : <ArrowUpRight className="w-3.5 h-3.5" />}
-                            <span>{isUtang ? 'Bayar Utang' : 'Terima Piutang'}</span>
+                            <span>{isUtang ? 'Bayar' : 'Terima'}</span>
                           </button>
                         ) : (
-                          <span className="text-xs text-emerald-700 font-semibold flex items-center gap-1">
+                          <span className="text-xs text-emerald-700 font-bold flex items-center gap-1">
                             <CheckCircle2 className="w-4 h-4" />
-                            <span>Sudah Lunas</span>
+                            <span>Lunas</span>
                           </span>
                         )}
                       </div>
@@ -3064,16 +3447,65 @@ export default function App() {
 
       </main>
 
-      {/* Footer */}
-      <footer className="mt-auto border-t border-slate-300/70 bg-[#E3E9F0] py-4">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
-          <div>
-            <span className="font-semibold text-slate-800">BukuKas Rumah Tangga</span>
-            <span className="mx-2">·</span>
-            <span>Kas Rekening, Petty Cash, Tabungan & Aset, Utang dan Piutang Terintegrasi</span>
+      {/* Mobile Bottom Navigation Bar (Sticky, height 64px <= 15% mobile height) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 h-16 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4">
+        <button
+          type="button"
+          onClick={() => setActiveTab('kas')}
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
+            activeTab === 'kas' ? 'text-[#008C86]' : 'text-slate-500'
+          }`}
+        >
+          <Home className="w-5 h-5" />
+          <span>Beranda</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('petty_cash')}
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
+            activeTab === 'petty_cash' ? 'text-[#008C86]' : 'text-slate-500'
+          }`}
+        >
+          <Banknote className="w-5 h-5" />
+          <span>Tunai</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('aset')}
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
+            activeTab === 'aset' ? 'text-[#008C86]' : 'text-slate-500'
+          }`}
+        >
+          <PiggyBank className="w-5 h-5" />
+          <span>Tabungan</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('utang_piutang')}
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
+            activeTab === 'utang_piutang' ? 'text-[#008C86]' : 'text-slate-500'
+          }`}
+        >
+          <HandCoins className="w-5 h-5" />
+          <span>Utang</span>
+        </button>
+      </nav>
+
+      {/* Footer (Doa Rezeki & Keluarga Rochman & Eli) */}
+      <footer className="mt-auto border-t border-teal-100 bg-gradient-to-r from-[#F4FAF9] via-white to-[#F7FAFC] pt-4 pb-20 md:py-4">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
+          <div className="leading-relaxed">
+            <span className="font-bold text-[#007A75]">Keluarga Rochman & Eli</span>
+            <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+            <span>
+              Semoga Allah SWT melimpahkan rezeki yang halal, luas, dan penuh berkah bagi keluarga Rochman & Eli, serta menjaga rumah tangga selalu rukun dan bahagia.
+            </span>
           </div>
-          <div className="font-medium text-slate-700">
-            {syncWarning ? 'Mode Lokal (Belum tersinkron ke Supabase)' : 'Tersinkronisasi dengan database Supabase'}
+          <div className="font-medium text-slate-500 whitespace-nowrap shrink-0">
+            {syncWarning ? 'Penyimpanan Lokal' : 'Tersinkron ke Cloud'}
           </div>
         </div>
       </footer>
@@ -3227,6 +3659,77 @@ export default function App() {
                 className="px-4 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-xs cursor-pointer"
               >
                 Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Sederhana Doa Rezeki */}
+      {isDoaModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-xl border border-teal-100 overflow-hidden">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#0A4D4A] to-[#008C86] text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <BookOpen className="w-5 h-5 text-amber-200 shrink-0" />
+                <div>
+                  <h3 className="text-sm font-bold leading-snug">
+                    {DOA_REZEKI_LIST[doaIndex].judul}
+                  </h3>
+                  <span className="text-xs text-teal-100">
+                    {DOA_REZEKI_LIST[doaIndex].sumber} · {doaIndex + 1} dari {DOA_REZEKI_LIST.length}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDoaModalOpen(false)}
+                className="p-1.5 text-teal-100 hover:text-white hover:bg-white/15 rounded-lg cursor-pointer"
+                aria-label="Tutup doa"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p
+                dir="rtl"
+                className="text-xl sm:text-2xl font-semibold text-slate-900 leading-loose text-right bg-teal-50/60 border border-teal-100 rounded-xl px-4 py-3"
+              >
+                {DOA_REZEKI_LIST[doaIndex].arab}
+              </p>
+
+              <div className="space-y-2">
+                <p className="text-xs sm:text-sm font-semibold italic text-[#007A75] leading-relaxed">
+                  {DOA_REZEKI_LIST[doaIndex].latin}
+                </p>
+                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                  "{DOA_REZEKI_LIST[doaIndex].arti}"
+                </p>
+              </div>
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setDoaIndex((prev) => (prev - 1 + DOA_REZEKI_LIST.length) % DOA_REZEKI_LIST.length)
+                }
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200/70 rounded-lg cursor-pointer inline-flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Sebelumnya</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setDoaIndex((prev) => (prev + 1) % DOA_REZEKI_LIST.length)
+                }
+                className="px-3 py-1.5 text-xs font-semibold text-[#008C86] hover:bg-teal-50 rounded-lg cursor-pointer inline-flex items-center gap-1"
+              >
+                <span>Doa Lainnya</span>
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
