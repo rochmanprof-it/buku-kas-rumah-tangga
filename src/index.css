@@ -3,6 +3,10 @@
 @layer base {
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: #EDF1F6;
+    color: #1E293B;
+    font-size: 15px;
+    line-height: 1.55;
   }
 
   .font-mono, [data-tabular="true"] {
